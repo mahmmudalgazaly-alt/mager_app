@@ -12,6 +12,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome للأيقونات -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- مكتبة Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     
     <script>
         tailwind.config = {
@@ -147,7 +149,7 @@
             </div>
 
             <!-- زر التسجيل بجوجل -->
-            <button onclick="handleGoogleLogin()" class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 hover:bg-blue-50/40 flex items-center justify-center gap-3 font-bold text-slate-700 transition-all mb-5 active:scale-98">
+            <button type="button" onclick="handleGoogleLogin()" class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 hover:bg-blue-50/40 flex items-center justify-center gap-3 font-bold text-slate-700 transition-all mb-5 active:scale-98">
                 <svg class="w-5 h-5" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
@@ -156,6 +158,8 @@
                 </svg>
                 <span>المتابعة باستخدام حساب Google</span>
             </button>
+
+            <p id="google-auth-status" class="hidden text-xs text-center font-bold text-brand-700 bg-blue-50 border border-blue-100 rounded-xl py-2 px-3 mb-4"></p>
 
             <div class="relative flex py-2 items-center mb-5">
                 <div class="flex-grow border-t border-slate-200"></div>
@@ -213,7 +217,7 @@
                         <i class="fa-solid fa-wifi" id="offline-icon"></i>
                         <span class="hidden sm:inline" id="offline-label">أونلاين</span>
                     </button>
-                    <button onclick="navigateTo('screen-login')" title="تسجيل الخروج" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
+                    <button onclick="handleLogout()" title="تسجيل الخروج" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
                         <i class="fa-solid fa-right-from-bracket"></i>
                     </button>
                 </div>
@@ -610,6 +614,13 @@
     </div>
 
     <script>
+        // ==================== إعدادات Supabase ====================
+        const SUPABASE_URL = 'https://naurwuakamfnzcmbfmkq.supabase.co';
+        const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_AV371X_UJpA3XYVKFPnljQ_xkPHMfcz';
+        const supabaseClient = window.supabase
+            ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+            : null;
+
         // ==================== إدارة الحالة والبيانات الافتراضية ====================
         const STORAGE_KEY = 'mg_teacher_app_v1';
         
@@ -618,7 +629,7 @@
         const currentMonthStr = todayStr.slice(0, 7);
 
         let appState = {
-            teacher: { name: 'أ. محمود الغزالي', phone: '01000000000' },
+            teacher: { id: null, email: '', name: 'أ. محمود الغزالي', phone: '' },
             isOffline: false,
             activeClassId: null,
             selectedDate: todayStr,
@@ -656,7 +667,19 @@
             ]
         };
 
-        // تحميل البيانات المحفوظة محلياً (لمحاكاة التخزين على الهاتف أوفلاين)
+        function setAuthStatus(message, isError = false) {
+            const box = document.getElementById('google-auth-status');
+            if (!box) return;
+            box.textContent = message;
+            box.classList.remove('hidden', 'text-brand-700', 'bg-blue-50', 'border-blue-100', 'text-rose-700', 'bg-rose-50', 'border-rose-100');
+            if (isError) {
+                box.classList.add('text-rose-700', 'bg-rose-50', 'border-rose-100');
+            } else {
+                box.classList.add('text-brand-700', 'bg-blue-50', 'border-blue-100');
+            }
+        }
+
+        // تحميل البيانات المحفوظة محلياً
         function loadState() {
             try {
                 const saved = localStorage.getItem(STORAGE_KEY);
@@ -680,6 +703,100 @@
             }
         }
 
+        // حفظ أو تحديث سجل المدرس في جدول teachers بـ Supabase
+        async function upsertTeacherToSupabase({ name, phone, email, authUserId }) {
+            if (!supabaseClient) return;
+            try {
+                const payload = {
+                    full_name: name,
+                    phone: phone || null,
+                    email: email || null
+                };
+                if (authUserId) {
+                    payload.auth_user_id = authUserId;
+                }
+
+                // نحاول التحديث بالبريد الإلكتروني أولاً ثم الإدراج إذا لم يكن موجوداً
+                if (email) {
+                    const { data: existing, error: selectErr } = await supabaseClient
+                        .from('teachers')
+                        .select('*')
+                        .eq('email', email)
+                        .maybeSingle();
+
+                    if (!selectErr && existing) {
+                        const updateObj = { full_name: name };
+                        if (phone) updateObj.phone = phone;
+                        const { error: updErr } = await supabaseClient
+                            .from('teachers')
+                            .update(updateObj)
+                            .eq('id', existing.id);
+                        if (updErr) console.warn('Update teacher warning:', updErr.message);
+                        appState.teacher.id = existing.id;
+                        persistState();
+                        return existing;
+                    }
+                }
+
+                const { data: inserted, error: insertErr } = await supabaseClient
+                    .from('teachers')
+                    .insert([payload])
+                    .select()
+                    .maybeSingle();
+
+                if (insertErr) {
+                    console.warn('Insert teacher warning:', insertErr.message);
+                } else if (inserted) {
+                    appState.teacher.id = inserted.id;
+                    persistState();
+                }
+                return inserted;
+            } catch (err) {
+                console.warn('Supabase teacher sync error:', err);
+            }
+        }
+
+        // فحص جلسة Google عند العودة من OAuth
+        async function handleAuthenticatedGoogleUser(user) {
+            if (!user) return;
+            const email = user.email || '';
+            const googleFullName = (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || '';
+
+            appState.teacher.email = email;
+            if (googleFullName && !document.getElementById('teacher-name-input').value) {
+                document.getElementById('teacher-name-input').value = googleFullName;
+            }
+
+            if (supabaseClient && email) {
+                const { data: existingTeacher, error } = await supabaseClient
+                    .from('teachers')
+                    .select('*')
+                    .eq('email', email)
+                    .maybeSingle();
+
+                if (!error && existingTeacher) {
+                    appState.teacher = {
+                        id: existingTeacher.id,
+                        email: existingTeacher.email || email,
+                        name: existingTeacher.full_name || googleFullName || 'أ. معلم',
+                        phone: existingTeacher.phone || ''
+                    };
+                    persistState();
+                    showToast(`أهلاً بك يا ${appState.teacher.name}`);
+                    navigateTo('screen-classes');
+                    return;
+                }
+            }
+
+            // إذا كان المدرس جديداً ولا يوجد له سجل بعد: نظهر شاشة إكمال الاسم والرقم
+            if (googleFullName) {
+                appState.teacher.name = googleFullName;
+            }
+            persistState();
+            navigateTo('screen-login');
+            setAuthStatus(`تم تأكيد حساب Google (${email}). أكمل اسمك ورقم هاتفك ثم اضغط "دخول إلى لوحة الصفوف".`);
+        }
+
         // ==================== التنقل بين الشاشات ====================
         function navigateTo(screenId) {
             ['screen-splash', 'screen-login', 'screen-classes', 'screen-students'].forEach(id => {
@@ -687,30 +804,80 @@
             });
             document.getElementById(screenId).classList.remove('hidden');
 
+            if (screenId === 'screen-login') {
+                if (appState.teacher.name && appState.teacher.name !== 'أ. محمود الغزالي') {
+                    document.getElementById('teacher-name-input').value = appState.teacher.name;
+                }
+                if (appState.teacher.phone) {
+                    document.getElementById('teacher-phone-input').value = appState.teacher.phone;
+                }
+            }
+
             if (screenId === 'screen-classes') {
                 document.getElementById('header-teacher-name').textContent = `أهلاً بك، ${appState.teacher.name}`;
                 renderClassesList();
             }
         }
 
-        // تسجيل الدخول
-        function handleGoogleLogin() {
-            appState.teacher = { name: 'أ. محمود الغزالي (Google)', phone: '01000000000' };
-            persistState();
-            showToast('تم تسجيل الدخول وحفظ بياناتك في قاعدة البيانات');
-            navigateTo('screen-classes');
+        // تسجيل الدخول عبر Google OAuth في Supabase
+        async function handleGoogleLogin() {
+            if (!supabaseClient) {
+                setAuthStatus('تعذر تحميل مكتبة Supabase. تأكد من الاتصال بالإنترنت.', true);
+                return;
+            }
+
+            setAuthStatus('جاري التحويل إلى صفحة تسجيل الدخول بحساب Google...');
+            const redirectUrl = window.location.origin + window.location.pathname;
+
+            const { error } = await supabaseClient.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: redirectUrl
+                }
+            });
+
+            if (error) {
+                setAuthStatus('فشل بدء تسجيل الدخول بجوجل: ' + error.message, true);
+            }
         }
 
-        function handleManualLogin(e) {
+        // تسجيل الدخول / حفظ بيانات المدرس اليدوية وحفظها في جدول teachers
+        async function handleManualLogin(e) {
             e.preventDefault();
             const name = document.getElementById('teacher-name-input').value.trim();
             const phone = document.getElementById('teacher-phone-input').value.trim();
-            if (name && phone) {
-                appState.teacher = { name, phone };
-                persistState();
-                showToast('تم تسجيل الدخول بنجاح');
-                navigateTo('screen-classes');
+            if (!name || !phone) return;
+
+            let email = appState.teacher.email || '';
+            let authUserId = null;
+
+            if (supabaseClient) {
+                const { data: sessionData } = await supabaseClient.auth.getSession();
+                if (sessionData && sessionData.session && sessionData.session.user) {
+                    email = sessionData.session.user.email || email;
+                    authUserId = sessionData.session.user.id;
+                }
             }
+
+            appState.teacher = {
+                ...appState.teacher,
+                name,
+                phone,
+                email
+            };
+            persistState();
+
+            await upsertTeacherToSupabase({ name, phone, email, authUserId });
+
+            showToast('تم حفظ بيانات المدرس بنجاح');
+            navigateTo('screen-classes');
+        }
+
+        async function handleLogout() {
+            if (supabaseClient) {
+                await supabaseClient.auth.signOut().catch(() => {});
+            }
+            navigateTo('screen-login');
         }
 
         // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
@@ -1039,7 +1206,6 @@
             document.getElementById('wa-recipient-info').textContent = `إلى ولي الأمر: ${student.phone}`;
             document.getElementById('wa-message-preview').innerText = msg;
 
-            // تجهيز رابط واتساب دولي لمصر (20+)
             let cleanPhone = (student.phone || '').replace(/\D/g, '');
             if (cleanPhone.startsWith('0')) cleanPhone = '2' + cleanPhone;
             document.getElementById('wa-direct-link').href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
@@ -1199,9 +1365,22 @@
             }, 3000);
         }
 
-        // تهيئة التطبيق عند التحميل
-        window.onload = function() {
+        // تهيئة التطبيق عند التحميل والاستماع لتغيرات جلسة Supabase
+        window.onload = async function() {
             loadState();
+
+            if (supabaseClient) {
+                supabaseClient.auth.onAuthStateChange((event, session) => {
+                    if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session && session.user) {
+                        handleAuthenticatedGoogleUser(session.user);
+                    }
+                });
+
+                const { data } = await supabaseClient.auth.getSession();
+                if (data && data.session && data.session.user) {
+                    await handleAuthenticatedGoogleUser(data.session.user);
+                }
+            }
         };
     </script>
 </body>
