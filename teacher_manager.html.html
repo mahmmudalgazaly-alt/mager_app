@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إدارة الطلاب والحضور | محمود الغزالي</title>
+    <!-- استدعاء خط Cairo العصري للعربية -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome للأيقونات -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            200: '#bfdbfe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f8fafc;
+            overflow-x: hidden;
+        }
+        /* تخصيص شكل الـ Checkbox ليكون واضحاً وسهل اللمس */
+        .custom-checkbox {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 26px;
+            height: 26px;
+            border: 2px solid #93c5fd;
+            border-radius: 8px;
+            background-color: #ffffff;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+        .custom-checkbox:checked {
+            background-color: #2563eb;
+            border-color: #2563eb;
+        }
+        .custom-checkbox:checked::after {
+            content: '\f00c';
+            font-family: 'Font Awesome 6 Free';
+            font-weight: 900;
+            color: white;
+            font-size: 14px;
+        }
+        .custom-checkbox.fee-check:checked {
+            background-color: #059669;
+            border-color: #059669;
+        }
+        /* تأثيرات خاصية التركيز على الطالب */
+        .student-row {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .focus-active .student-row:not(.is-focused) {
+            opacity: 0.32;
+            filter: blur(2.5px);
+            transform: scale(0.985);
+            pointer-events: auto;
+        }
+        .student-row.is-focused {
+            background-color: #eff6ff !important;
+            box-shadow: 0 0 0 2.5px #2563eb, 0 10px 25px -5px rgba(37, 99, 235, 0.22);
+            transform: scale(1.01);
+            z-index: 20;
+            position: relative;
+        }
+        /* شريط تمرير أنيق */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #93c5fd;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased select-none sm:select-auto">
+
+    <!-- ==================== 1. شاشة الترحيب (Splash Screen) ==================== -->
+    <div id="screen-splash" class="fixed inset-0 z-50 flex flex-col items-center justify-between bg-gradient-to-b from-white via-blue-50 to-brand-700 p-8 transition-opacity duration-500">
+        <div class="w-full flex justify-end">
+            <span class="text-xs font-semibold text-brand-700 bg-white/80 px-3 py-1 rounded-full shadow-sm border border-blue-100">إصدار تجريبي تفاعلي</span>
+        </div>
+        
+        <div class="flex flex-col items-center text-center my-auto">
+            <!-- شعار التطبيق -->
+            <div class="w-28 h-28 rounded-3xl bg-gradient-to-tr from-brand-800 to-brand-500 p-1 shadow-2xl shadow-brand-600/30 mb-6 flex items-center justify-center transform hover:scale-105 transition-transform">
+                <div class="w-full h-full bg-white rounded-[20px] flex flex-col items-center justify-center relative overflow-hidden">
+                    <div class="absolute inset-0 bg-gradient-to-br from-brand-50 to-blue-100/50"></div>
+                    <i class="fa-solid fa-graduation-cap text-4xl text-brand-700 relative z-10 mb-1"></i>
+                    <span class="text-lg font-extrabold tracking-wider text-brand-900 relative z-10">MG</span>
+                </div>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-brand-950 mb-2">مساعد المعلم الذكي</h1>
+            <p class="text-slate-600 text-sm sm:text-base max-w-xs leading-relaxed">إدارة الحضور والغياب، الرسوم الشهرية، والدرجات بمرونة تامة</p>
+            
+            <button onclick="navigateTo('screen-login')" class="mt-8 bg-white text-brand-700 hover:bg-blue-50 font-bold px-8 py-3.5 rounded-2xl shadow-lg shadow-brand-900/20 flex items-center gap-3 transition-all active:scale-95">
+                <span>ابدأ الآن</span>
+                <i class="fa-solid fa-arrow-left"></i>
+            </button>
+        </div>
+
+        <div class="text-center text-white/95 pb-2">
+            <p class="text-xs opacity-80 mb-0.5">تم التصميم والتطوير</p>
+            <p class="text-sm font-bold tracking-wide">صنع بواسطة محمود الغزالي</p>
+        </div>
+    </div>
+
+    <!-- ==================== 2. شاشة تسجيل الدخول للمدرس (Login Screen) ==================== -->
+    <div id="screen-login" class="hidden min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-blue-50 via-white to-blue-100">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-xl shadow-blue-900/10 border border-blue-100 p-6 sm:p-8">
+            <div class="flex flex-col items-center text-center mb-6">
+                <div class="w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-brand-600/30 mb-3">
+                    <i class="fa-solid fa-chalkboard-user"></i>
+                </div>
+                <h2 class="text-2xl font-extrabold text-slate-900">تسجيل دخول المعلم</h2>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">سجّل بياناتك لحفظ صفوفك ومزامنة اشتراكك</p>
+            </div>
+
+            <!-- زر التسجيل بجوجل -->
+            <button onclick="handleGoogleLogin()" class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 hover:bg-blue-50/40 flex items-center justify-center gap-3 font-bold text-slate-700 transition-all mb-5 active:scale-98">
+                <svg class="w-5 h-5" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+                </svg>
+                <span>المتابعة باستخدام حساب Google</span>
+            </button>
+
+            <div class="relative flex py-2 items-center mb-5">
+                <div class="flex-grow border-t border-slate-200"></div>
+                <span class="flex-shrink mx-3 text-xs text-slate-400 font-semibold">أو التسجيل بالبيانات الأساسية</span>
+                <div class="flex-grow border-t border-slate-200"></div>
+            </div>
+
+            <form onsubmit="handleManualLogin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">اسم المعلم بالكامل</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-user absolute right-3.5 top-3.5 text-slate-400 text-sm"></i>
+                        <input type="text" id="teacher-name-input" required placeholder="مثال: أ. محمود الغزالي" class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">رقم الهاتف (لربط الاشتراك والواتساب)</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-phone absolute right-3.5 top-3.5 text-slate-400 text-sm"></i>
+                        <input type="tel" id="teacher-phone-input" required placeholder="010xxxxxxxx" class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium text-left" dir="ltr">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full bg-gradient-to-l from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-brand-600/25 transition-all active:scale-98 mt-2">
+                    دخول إلى لوحة الصفوف
+                </button>
+            </form>
+            
+            <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span class="flex items-center gap-1.5"><i class="fa-solid fa-shield-halved text-emerald-600"></i> اشتراك نشط (تجريبي)</span>
+                <span>صنع بواسطة محمود الغزالي</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 3. شاشة اختيار الصف الدراسي (Classes Screen) ==================== -->
+    <div id="screen-classes" class="hidden min-h-screen flex flex-col bg-slate-50">
+        <!-- الهيدر العلوي -->
+        <header class="bg-gradient-to-l from-brand-800 to-brand-600 text-white shadow-md sticky top-0 z-30">
+            <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center font-extrabold text-lg border border-white/20">
+                        MG
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-extrabold leading-tight" id="header-teacher-name">أهلاً بك يا أستاذ</h1>
+                        <p class="text-xs text-blue-100 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+                            <span id="sync-status-badge">متصل بالسحابة • البيانات محفوظة</span>
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="toggleOfflineMode()" id="offline-toggle-btn" title="تبديل وضع الأوفلاين/أونلاين للتجربة" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-wifi" id="offline-icon"></i>
+                        <span class="hidden sm:inline" id="offline-label">أونلاين</span>
+                    </button>
+                    <button onclick="navigateTo('screen-login')" title="تسجيل الخروج" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- محتوى شاشة الصفوف -->
+        <main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1">
+            <!-- شريط عنوان الصفحة -->
+            <div class="bg-gradient-to-l from-brand-700 to-brand-500 text-white rounded-2xl p-4 sm:p-5 shadow-md shadow-brand-600/15 mb-6 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg sm:text-xl font-extrabold">اختر صفك الدراسي</h2>
+                    <p class="text-xs sm:text-sm text-blue-100 mt-0.5">كل صف دراسي يحتوي على قائمة طلابه وسجلاته المستقلة</p>
+                </div>
+                <button onclick="openAddClassModal()" class="bg-white text-brand-700 hover:bg-blue-50 font-extrabold px-4 py-2.5 rounded-xl shadow flex items-center gap-2 text-sm transition active:scale-95">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>إضافة صف</span>
+                </button>
+            </div>
+
+            <!-- جدول / بطاقات الصفوف الدراسية -->
+            <div class="bg-white rounded-3xl shadow-sm border border-blue-100 overflow-hidden">
+                <div class="grid grid-cols-12 bg-blue-50/80 border-b border-blue-100 px-4 sm:px-6 py-3.5 text-xs sm:text-sm font-extrabold text-brand-900">
+                    <div class="col-span-6 sm:col-span-6">الصف الدراسي / المجموعة</div>
+                    <div class="col-span-3 sm:col-span-3 text-center">الساعة</div>
+                    <div class="col-span-3 sm:col-span-3 text-center">عدد الطلاب</div>
+                </div>
+                
+                <div id="classes-list-container" class="divide-y divide-slate-100">
+                    <!-- يتم تعبئة الصفوف ديناميكياً هنا -->
+                </div>
+
+                <!-- زر الإضافة السفلية كما في المخطط -->
+                <button onclick="openAddClassModal()" class="w-full py-4 px-6 bg-slate-50/70 hover:bg-blue-50/70 text-brand-700 font-bold text-sm flex items-center justify-center gap-2 border-t border-slate-100 transition">
+                    <i class="fa-solid fa-circle-plus text-base"></i>
+                    <span>إضافة +</span>
+                </button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ==================== 4. شاشة إدارة الطلاب والجدول (Class Dashboard) ==================== -->
+    <div id="screen-students" class="hidden min-h-screen flex flex-col bg-slate-50">
+        <!-- الهيدر العلوي للجدول -->
+        <header class="bg-gradient-to-l from-brand-800 to-brand-600 text-white shadow-md sticky top-0 z-30">
+            <div class="max-w-6xl mx-auto px-3 sm:px-6 py-3.5 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <!-- زر القائمة الجانبية (Hamburger) كما في الرسم -->
+                    <button onclick="toggleSideDrawer(true)" class="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 transition flex items-center justify-center" title="القائمة الجانبية وإعدادات العرض">
+                        <i class="fa-solid fa-bars text-lg"></i>
+                    </button>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-extrabold truncate max-w-[180px] sm:max-w-none" id="current-class-title">الأول الإعدادي بنين</h1>
+                            <span class="text-xs bg-white/20 px-2 py-0.5 rounded-lg font-semibold" id="current-class-time">7:30</span>
+                        </div>
+                        <p class="text-[11px] text-blue-100" id="students-count-subtitle">إجمالي الطلاب: 0</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <!-- زر الخروج من وضع التركيز يظهر فقط عند تفعيله -->
+                    <button id="exit-focus-btn" onclick="clearFocusMode()" class="hidden bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold px-3 py-1.5 rounded-xl text-xs shadow transition animate-pulse">
+                        <i class="fa-solid fa-eye"></i> إلغاء التركيز
+                    </button>
+                    <button onclick="navigateTo('screen-classes')" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition">
+                        <span>الصفوف</span>
+                        <i class="fa-solid fa-arrow-left"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- شريط التحكم المربوط بالتقويم والبحث -->
+        <div class="bg-white border-b border-blue-100 shadow-sm">
+            <div class="max-w-6xl mx-auto px-3 sm:px-6 py-3 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                <!-- ربط الحضور بالتقويم اليومي -->
+                <div class="sm:col-span-4 flex items-center justify-between sm:justify-start gap-2 bg-blue-50/70 px-3 py-2 rounded-xl border border-blue-100">
+                    <label for="attendance-date-picker" class="text-xs font-bold text-brand-900 flex items-center gap-1.5 whitespace-nowrap">
+                        <i class="fa-solid fa-calendar-day text-brand-600"></i>
+                        <span>تاريخ الحضور:</span>
+                    </label>
+                    <input type="date" id="attendance-date-picker" onchange="onDateChange()" class="bg-white border border-blue-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-700 outline-none focus:border-brand-500">
+                </div>
+
+                <!-- ربط رسوم الشهر بالتقويم الشهري -->
+                <div class="sm:col-span-4 flex items-center justify-between sm:justify-start gap-2 bg-emerald-50/60 px-3 py-2 rounded-xl border border-emerald-100">
+                    <label for="fee-month-picker" class="text-xs font-bold text-emerald-900 flex items-center gap-1.5 whitespace-nowrap">
+                        <i class="fa-solid fa-calendar-check text-emerald-600"></i>
+                        <span>رسوم شهر:</span>
+                    </label>
+                    <input type="month" id="fee-month-picker" onchange="onMonthChange()" class="bg-white border border-emerald-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-700 outline-none focus:border-emerald-500">
+                </div>
+
+                <!-- بحث سريع عن طالب -->
+                <div class="sm:col-span-4 relative">
+                    <i class="fa-solid fa-magnifying-glass absolute right-3 top-2.5 text-slate-400 text-xs"></i>
+                    <input type="text" id="student-search-input" oninput="renderStudentsTable()" placeholder="ابحث باسم الطالب أو الكود..." class="w-full pr-8 pl-3 py-2 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-xs font-medium bg-slate-50 focus:bg-white transition">
+                </div>
+            </div>
+        </div>
+
+        <!-- تلميح خاصية التركيز -->
+        <div class="max-w-6xl w-full mx-auto px-3 sm:px-6 pt-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 bg-white px-3.5 py-2 rounded-xl border border-slate-200/70">
+                <span class="flex items-center gap-1.5">
+                    <i class="fa-solid fa-hand-pointer text-brand-600"></i>
+                    <span>اضغط على <strong>اسم أي طالب</strong> لتفعيل وضع التركيز وعزله بصرياً عن البقية.</span>
+                </span>
+                <span class="text-brand-700 font-bold">الترتيب: أبجدي تلقائي</span>
+            </div>
+        </div>
+
+        <!-- جدول الطلاب الرئيسي -->
+        <main class="max-w-6xl w-full mx-auto px-3 sm:px-6 py-3 flex-1 pb-28">
+            <div class="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-x-auto">
+                <table class="w-full text-right border-collapse min-w-[600px]" id="students-table">
+                    <thead>
+                        <tr class="bg-gradient-to-l from-brand-700 to-brand-600 text-white text-xs sm:text-sm font-bold">
+                            <th class="py-3.5 px-3 text-center w-14 col-code">كود</th>
+                            <th class="py-3.5 px-4 min-w-[160px]">اسم الطالب</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-attendance">الحضور</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-fees">رسوم الشهر</th>
+                            <th class="py-3.5 px-3 text-center w-28 col-exam">درجة الامتحان</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-absences">مرات الغياب</th>
+                            <th class="py-3.5 px-3 text-center w-36 col-phone hidden">رقم ولي الأمر</th>
+                            <th class="py-3.5 px-2 text-center w-16 col-edit-student">تعديل</th>
+                        </tr>
+                    </thead>
+                    <tbody id="students-tbody" class="divide-y divide-slate-100 text-sm">
+                        <!-- يتم توليد صفوف الطلاب مرتبة أبجدياً هنا -->
+                    </tbody>
+                </table>
+
+                <!-- حالة عدم وجود طلاب -->
+                <div id="empty-students-state" class="hidden py-12 px-4 text-center">
+                    <div class="w-16 h-16 rounded-full bg-blue-50 text-brand-500 flex items-center justify-center mx-auto mb-3 text-2xl">
+                        <i class="fa-solid fa-users-slash"></i>
+                    </div>
+                    <h3 class="font-bold text-slate-700">لا يوجد طلاب في هذا الصف بعد</h3>
+                    <p class="text-xs text-slate-400 mt-1">اضغط على زر "إضافة +" بالأسفل لإضافة أول طالب</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- شريط الأزرار السفلي الثابت كما في الرسم (إضافة + | تحديد الكل | تأكيد SAVE) -->
+        <div class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-blue-100 shadow-[0_-4px_20px_rgba(37,99,235,0.08)] z-30">
+            <div class="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2 sm:gap-4">
+                <!-- زر إضافة طالب جديد -->
+                <button onclick="openAddStudentModal()" class="flex-1 sm:flex-none bg-blue-50 hover:bg-blue-100 text-brand-700 border border-brand-200 font-extrabold py-3 px-4 sm:px-6 rounded-2xl flex items-center justify-center gap-2 text-xs sm:text-sm transition active:scale-95">
+                    <i class="fa-solid fa-user-plus"></i>
+                    <span>إضافة +</span>
+                </button>
+
+                <!-- زر تحديد الكل للحضور -->
+                <button onclick="toggleSelectAllAttendance()" class="flex-1 sm:flex-none bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold py-3 px-4 sm:px-6 rounded-2xl flex items-center justify-center gap-2 text-xs sm:text-sm transition active:scale-95">
+                    <i class="fa-solid fa-check-double text-brand-600"></i>
+                    <span>تحديد الكل</span>
+                </button>
+
+                <!-- زر تأكيد وحفظ التعديلات SAVE -->
+                <button onclick="saveAllChanges()" class="flex-1 sm:flex-none bg-gradient-to-l from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 text-white font-extrabold py-3 px-5 sm:px-8 rounded-2xl shadow-lg shadow-brand-600/30 flex items-center justify-center gap-2 text-xs sm:text-sm transition active:scale-95">
+                    <i class="fa-solid fa-floppy-disk"></i>
+                    <span>تأكيد SAVE</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== القائمة الجانبية (Side Drawer) للتحكم في الإظهار والإعدادات ==================== -->
+    <div id="side-drawer-overlay" onclick="toggleSideDrawer(false)" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 transition-opacity"></div>
+    <aside id="side-drawer" class="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col">
+        <div class="p-5 bg-gradient-to-l from-brand-800 to-brand-600 text-white flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <i class="fa-solid fa-sliders"></i>
+                <h3 class="font-extrabold text-base">إعدادات العرض والنظام</h3>
+            </div>
+            <button onclick="toggleSideDrawer(false)" class="p-1.5 rounded-lg bg-white/15 hover:bg-white/25">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="p-5 flex-1 overflow-y-auto space-y-6">
+            <!-- التحكم في الأعمدة الظاهرة كما في ملاحظات الرسم -->
+            <div>
+                <h4 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">إظهار / إخفاء الأعمدة لتنسيق الجدول</h4>
+                <div class="space-y-2.5">
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">كود الطالب (1, 2, 3...)</span>
+                        <input type="checkbox" id="toggle-col-code" checked onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">عمود الحضور</span>
+                        <input type="checkbox" id="toggle-col-attendance" checked onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">عمود رسوم الشهر</span>
+                        <input type="checkbox" id="toggle-col-fees" checked onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">عمود درجة الامتحان</span>
+                        <input type="checkbox" id="toggle-col-exam" checked onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">عدد مرات الغياب</span>
+                        <input type="checkbox" id="toggle-col-absences" checked onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                    <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                        <span class="text-sm font-bold text-slate-700">رقم هاتف ولي الأمر</span>
+                        <input type="checkbox" id="toggle-col-phone" onchange="applyColumnVisibility()" class="custom-checkbox">
+                    </label>
+                </div>
+            </div>
+
+            <!-- إعدادات رسائل الواتساب التلقائية -->
+            <div>
+                <h4 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">إشعارات الواتساب لولي الأمر</h4>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 cursor-pointer">
+                    <div>
+                        <span class="text-sm font-bold text-emerald-950 block">إرسال إشعار عند دفع الرسوم</span>
+                        <span class="text-[11px] text-emerald-700">تجهيز رسالة تلقائية لولي الأمر فوراً</span>
+                    </div>
+                    <input type="checkbox" id="toggle-whatsapp-auto" checked class="custom-checkbox fee-check">
+                </label>
+            </div>
+
+            <!-- سجل الحضور التاريخي -->
+            <div>
+                <h4 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">السجلات والنسخ الاحتياطي</h4>
+                <button onclick="openAttendanceLogModal()" class="w-full py-3 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-brand-700 font-bold text-sm flex items-center justify-between transition">
+                    <span>عرض سجل الحضور والغياب الكامل</span>
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="p-4 border-t border-slate-100 bg-slate-50 text-center">
+            <p class="text-xs text-slate-500 font-semibold">صنع بواسطة محمود الغزالي</p>
+        </div>
+    </aside>
+
+    <!-- ==================== نافذة إضافة صف دراسي جديد ==================== -->
+    <div id="modal-add-class" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-blue-100">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-extrabold text-slate-900">إضافة صف دراسي جديد</h3>
+                <button onclick="closeModal('modal-add-class')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleAddClass(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">اسم الصف / المجموعة</label>
+                    <input type="text" id="new-class-name" required placeholder="مثال: الثالث الإعدادي بنات" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">موعد الحصة (الساعة)</label>
+                    <input type="text" id="new-class-time" required placeholder="مثال: 4:30" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">حفظ الصف</button>
+                    <button type="button" onclick="closeModal('modal-add-class')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة تعديل صف دراسي قائم ==================== -->
+    <div id="modal-edit-class" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-blue-100">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">تعديل الصف الدراسي</h3>
+                    <p class="text-xs text-slate-500">يتم تحديث الاسم والموعد مع الحفاظ على جميع طلاب الصف</p>
+                </div>
+                <button onclick="closeModal('modal-edit-class')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleEditClass(event)" class="space-y-4">
+                <input type="hidden" id="edit-class-id">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">اسم الصف / المجموعة</label>
+                    <input type="text" id="edit-class-name" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">موعد الحصة (الساعة)</label>
+                    <input type="text" id="edit-class-time" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">حفظ التعديلات</button>
+                    <button type="button" onclick="closeModal('modal-edit-class')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة إضافة طالب جديد ==================== -->
+    <div id="modal-add-student" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-blue-100">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">إضافة طالب جديد</h3>
+                    <p class="text-xs text-slate-500">سيتم ترتيبه أبجدياً وإعطاؤه كوداً تلقائياً</p>
+                </div>
+                <button onclick="closeModal('modal-add-student')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleAddStudent(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">اسم الطالب ثلاثي</label>
+                    <input type="text" id="new-student-name" required placeholder="مثال: إبراهيم محمد علي" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">رقم واتساب ولي الأمر</label>
+                    <input type="tel" id="new-student-phone" required placeholder="010xxxxxxxx" dir="ltr" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium text-left">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">إضافة للقائمة</button>
+                    <button type="button" onclick="closeModal('modal-add-student')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة تعديل بيانات طالب ==================== -->
+    <div id="modal-edit-student" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-blue-100">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">تعديل بيانات الطالب</h3>
+                    <p class="text-xs text-slate-500">سيتم إعادة ترتيب القائمة أبجدياً وتحديث الأكواد تلقائياً</p>
+                </div>
+                <button onclick="closeModal('modal-edit-student')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleEditStudent(event)" class="space-y-4">
+                <input type="hidden" id="edit-student-id">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">اسم الطالب</label>
+                    <input type="text" id="edit-student-name" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">رقم واتساب ولي الأمر</label>
+                    <input type="tel" id="edit-student-phone" required dir="ltr" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium text-left">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">حفظ التعديلات</button>
+                    <button type="button" onclick="closeModal('modal-edit-student')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة معاينة رسالة الواتساب التلقائية لولي الأمر ==================== -->
+    <div id="modal-whatsapp" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-100">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl">
+                    <i class="fa-brands fa-whatsapp"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">إشعار دفع الرسوم لولي الأمر</h3>
+                    <p class="text-xs text-emerald-700 font-semibold" id="wa-recipient-info">إلى: 01000000000</p>
+                </div>
+            </div>
+            
+            <div class="bg-[#e7ffdb] border border-emerald-200 rounded-2xl p-4 text-sm text-slate-800 leading-relaxed shadow-inner mb-4" id="wa-message-preview">
+                <!-- نص الرسالة التلقائية -->
+            </div>
+
+            <div class="flex gap-2">
+                <a id="wa-direct-link" href="#" target="_blank" onclick="closeModal('modal-whatsapp')" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+                    <i class="fa-brands fa-whatsapp text-base"></i>
+                    <span>إرسال عبر واتساب الآن</span>
+                </a>
+                <button onclick="closeModal('modal-whatsapp')" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm">تم</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة سجل الحضور التاريخي ==================== -->
+    <div id="modal-log" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-blue-100 max-h-[80vh] flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-extrabold text-slate-900">سجل الحضور والغياب التاريخي</h3>
+                <button onclick="closeModal('modal-log')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div id="log-content" class="flex-1 overflow-y-auto space-y-2 text-xs">
+                <!-- محتوى السجل -->
+            </div>
+            <button onclick="closeModal('modal-log')" class="mt-4 w-full bg-brand-600 text-white font-bold py-2.5 rounded-xl text-sm">إغلاق</button>
+        </div>
+    </div>
+
+    <!-- إشعار Toast سفلي للحفظ والمزامنة -->
+    <div id="toast-notification" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2.5 transition-all">
+        <i class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+        <span id="toast-text">تم حفظ التعديلات بنجاح</span>
+    </div>
+
+    <script>
+        // ==================== إدارة الحالة والبيانات الافتراضية ====================
+        const STORAGE_KEY = 'mg_teacher_app_v1';
+        
+        // تهيئة التاريخ والشهر الحاليين
+        const todayStr = new Date().toISOString().split('T')[0];
+        const currentMonthStr = todayStr.slice(0, 7);
+
+        let appState = {
+            teacher: { name: 'أ. محمود الغزالي', phone: '01000000000' },
+            isOffline: false,
+            activeClassId: null,
+            selectedDate: todayStr,
+            selectedMonth: currentMonthStr,
+            focusedStudentId: null,
+            classes: [
+                {
+                    id: 'cls_1',
+                    name: 'الأول الإعدادي بنين',
+                    time: '7:30',
+                    students: [
+                        { id: 'st_1', name: 'محمود حسن', phone: '01011111111', examScore: '18', feesPaid: { [currentMonthStr]: true }, attendance: { [todayStr]: true, '2026-12-08': false } },
+                        { id: 'st_2', name: 'أحمد علي', phone: '01022222222', examScore: '20', feesPaid: { [currentMonthStr]: false }, attendance: { [todayStr]: true, '2026-12-08': true } },
+                        { id: 'st_3', name: 'زياد هاني', phone: '01033333333', examScore: '16', feesPaid: { [currentMonthStr]: true }, attendance: { [todayStr]: false, '2026-12-08': false } },
+                        { id: 'st_4', name: 'يوسف إبراهيم', phone: '01044444444', examScore: '19', feesPaid: { [currentMonthStr]: true }, attendance: { [todayStr]: true, '2026-12-08': true } }
+                    ]
+                },
+                {
+                    id: 'cls_2',
+                    name: 'الأول الإعدادي بنات',
+                    time: '5:00',
+                    students: [
+                        { id: 'st_5', name: 'مريم طارق', phone: '01055555555', examScore: '20', feesPaid: { [currentMonthStr]: true }, attendance: { [todayStr]: true } },
+                        { id: 'st_6', name: 'سارة محمود', phone: '01066666666', examScore: '17', feesPaid: { [currentMonthStr]: false }, attendance: { [todayStr]: true } }
+                    ]
+                },
+                {
+                    id: 'cls_3',
+                    name: 'الثاني الإعدادي بنين',
+                    time: '3:30',
+                    students: [
+                        { id: 'st_7', name: 'عمر خالد', phone: '01077777777', examScore: '15', feesPaid: { [currentMonthStr]: true }, attendance: { [todayStr]: true } }
+                    ]
+                }
+            ]
+        };
+
+        // تحميل البيانات المحفوظة محلياً (لمحاكاة التخزين على الهاتف أوفلاين)
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    appState = { ...appState, ...parsed };
+                    appState.selectedDate = todayStr;
+                    appState.selectedMonth = currentMonthStr;
+                    appState.focusedStudentId = null;
+                }
+            } catch (e) {
+                console.error('Error loading state:', e);
+            }
+        }
+
+        function persistState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.error('Error saving state:', e);
+            }
+        }
+
+        // ==================== التنقل بين الشاشات ====================
+        function navigateTo(screenId) {
+            ['screen-splash', 'screen-login', 'screen-classes', 'screen-students'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(screenId).classList.remove('hidden');
+
+            if (screenId === 'screen-classes') {
+                document.getElementById('header-teacher-name').textContent = `أهلاً بك، ${appState.teacher.name}`;
+                renderClassesList();
+            }
+        }
+
+        // تسجيل الدخول
+        function handleGoogleLogin() {
+            appState.teacher = { name: 'أ. محمود الغزالي (Google)', phone: '01000000000' };
+            persistState();
+            showToast('تم تسجيل الدخول وحفظ بياناتك في قاعدة البيانات');
+            navigateTo('screen-classes');
+        }
+
+        function handleManualLogin(e) {
+            e.preventDefault();
+            const name = document.getElementById('teacher-name-input').value.trim();
+            const phone = document.getElementById('teacher-phone-input').value.trim();
+            if (name && phone) {
+                appState.teacher = { name, phone };
+                persistState();
+                showToast('تم تسجيل الدخول بنجاح');
+                navigateTo('screen-classes');
+            }
+        }
+
+        // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
+        function toggleOfflineMode() {
+            appState.isOffline = !appState.isOffline;
+            const badge = document.getElementById('sync-status-badge');
+            const icon = document.getElementById('offline-icon');
+            const label = document.getElementById('offline-label');
+
+            if (appState.isOffline) {
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> وضع أوفلاين (حفظ محلي على الهاتف)';
+                icon.className = 'fa-solid fa-plane text-amber-300';
+                label.textContent = 'أوفلاين';
+                showToast('تم تفعيل وضع الأوفلاين: البيانات تُحفظ على الهاتف');
+            } else {
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • تمت المزامنة';
+                icon.className = 'fa-solid fa-wifi text-emerald-300';
+                label.textContent = 'أونلاين';
+                showToast('عاد الاتصال! تم رفع ومزامنة كافة السجلات للسحابة');
+            }
+        }
+
+        // ==================== شاشة الصفوف الدراسية ====================
+        function renderClassesList() {
+            const container = document.getElementById('classes-list-container');
+            container.innerHTML = '';
+
+            appState.classes.forEach(cls => {
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-12 items-center px-4 sm:px-6 py-4 hover:bg-blue-50/70 transition group';
+                row.innerHTML = `
+                    <div onclick="openClassStudents('${cls.id}')" class="col-span-6 flex items-center gap-3 cursor-pointer">
+                        <div class="w-9 h-9 rounded-xl bg-blue-100 text-brand-700 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center font-bold text-sm transition">
+                            <i class="fa-solid fa-users"></i>
+                        </div>
+                        <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
+                    </div>
+                    <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
+                        <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
+                    </div>
+                    <div class="col-span-3 text-center flex items-center justify-center gap-1.5 sm:gap-2">
+                        <span onclick="openClassStudents('${cls.id}')" class="text-xs sm:text-sm font-extrabold text-brand-700 bg-blue-50 px-2.5 py-1 rounded-lg cursor-pointer">${cls.students.length} طالب</span>
+                        <button type="button" onclick="event.stopPropagation(); openEditClassModal('${cls.id}')" title="تعديل الصف والموعد" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
+                            <i class="fa-solid fa-pen-to-square text-sm"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+        }
+
+        function openAddClassModal() {
+            document.getElementById('new-class-name').value = '';
+            document.getElementById('new-class-time').value = '';
+            document.getElementById('modal-add-class').classList.remove('hidden');
+        }
+
+        function handleAddClass(e) {
+            e.preventDefault();
+            const name = document.getElementById('new-class-name').value.trim();
+            const time = document.getElementById('new-class-time').value.trim();
+            if (!name || !time) return;
+
+            const newClass = {
+                id: 'cls_' + Date.now(),
+                name,
+                time,
+                students: []
+            };
+            appState.classes.push(newClass);
+            persistState();
+            closeModal('modal-add-class');
+            renderClassesList();
+            showToast(`تمت إضافة صف "${name}" بنجاح`);
+        }
+
+        // تعديل صف دراسي قائم دون فقدان طلابه
+        function openEditClassModal(classId) {
+            const cls = appState.classes.find(c => c.id === classId);
+            if (!cls) return;
+            document.getElementById('edit-class-id').value = cls.id;
+            document.getElementById('edit-class-name').value = cls.name;
+            document.getElementById('edit-class-time').value = cls.time;
+            document.getElementById('modal-edit-class').classList.remove('hidden');
+        }
+
+        function handleEditClass(e) {
+            e.preventDefault();
+            const classId = document.getElementById('edit-class-id').value;
+            const name = document.getElementById('edit-class-name').value.trim();
+            const time = document.getElementById('edit-class-time').value.trim();
+            if (!name || !time) return;
+
+            const cls = appState.classes.find(c => c.id === classId);
+            if (!cls) return;
+
+            cls.name = name;
+            cls.time = time;
+            persistState();
+            closeModal('modal-edit-class');
+            renderClassesList();
+            if (appState.activeClassId === classId) {
+                document.getElementById('current-class-title').textContent = cls.name;
+                document.getElementById('current-class-time').textContent = cls.time;
+            }
+            showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
+        }
+
+        // ==================== شاشة جدول الطلاب وإدارة الصف ====================
+        function openClassStudents(classId) {
+            appState.activeClassId = classId;
+            appState.focusedStudentId = null;
+            
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            document.getElementById('current-class-title').textContent = cls.name;
+            document.getElementById('current-class-time').textContent = cls.time;
+            document.getElementById('attendance-date-picker').value = appState.selectedDate;
+            document.getElementById('fee-month-picker').value = appState.selectedMonth;
+            document.getElementById('student-search-input').value = '';
+
+            navigateTo('screen-students');
+            renderStudentsTable();
+        }
+
+        function getActiveClass() {
+            return appState.classes.find(c => c.id === appState.activeClassId);
+        }
+
+        // حساب إجمالي مرات الغياب من السجل التاريخي
+        function calculateTotalAbsences(student) {
+            if (!student.attendance) return 0;
+            return Object.values(student.attendance).filter(status => status === false).length;
+        }
+
+        function renderStudentsTable() {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            const tbody = document.getElementById('students-tbody');
+            const emptyState = document.getElementById('empty-students-state');
+            const searchQuery = document.getElementById('student-search-input').value.trim().toLowerCase();
+
+            // 1. الترتيب الأبجدي التلقائي للأسماء العربية
+            const sortedStudents = [...cls.students].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+            // 2. إعطاء كود تسلسلي من 1 لكل طالب بناءً على الترتيب الأبجدي
+            const codedStudents = sortedStudents.map((st, index) => ({
+                ...st,
+                sequentialCode: index + 1
+            }));
+
+            // تصفية البحث
+            const filtered = codedStudents.filter(st => 
+                st.name.toLowerCase().includes(searchQuery) || 
+                String(st.sequentialCode) === searchQuery
+            );
+
+            document.getElementById('students-count-subtitle').textContent = `إجمالي الطلاب: ${cls.students.length}`;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            // التحكم في تفعيل وضع التركيز الضبابي على الجدول
+            if (appState.focusedStudentId) {
+                tbody.classList.add('focus-active');
+                document.getElementById('exit-focus-btn').classList.remove('hidden');
+            } else {
+                tbody.classList.remove('focus-active');
+                document.getElementById('exit-focus-btn').classList.add('hidden');
+            }
+
+            const dateKey = appState.selectedDate;
+            const monthKey = appState.selectedMonth;
+
+            tbody.innerHTML = '';
+            filtered.forEach(student => {
+                const isPresent = Boolean(student.attendance && student.attendance[dateKey]);
+                const isFeePaid = Boolean(student.feesPaid && student.feesPaid[monthKey]);
+                const totalAbsences = calculateTotalAbsences(student);
+                const isFocused = appState.focusedStudentId === student.id;
+
+                const tr = document.createElement('tr');
+                tr.className = `student-row hover:bg-blue-50/40 ${isFocused ? 'is-focused' : ''}`;
+                
+                tr.innerHTML = `
+                    <!-- كود الطالب -->
+                    <td class="py-3 px-3 text-center font-extrabold text-brand-700 col-code">
+                        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-xs">${student.sequentialCode}</span>
+                    </td>
+
+                    <!-- اسم الطالب (قابل للضغط لتفعيل وضع التركيز) -->
+                    <td class="py-3 px-4">
+                        <button type="button" onclick="toggleFocusStudent('${student.id}')" class="text-right font-extrabold text-slate-800 hover:text-brand-700 flex items-center gap-2 group w-full">
+                            <span>${student.name}</span>
+                            <i class="fa-solid fa-crosshairs text-xs ${isFocused ? 'text-brand-600' : 'text-slate-300 opacity-0 group-hover:opacity-100'} transition"></i>
+                        </button>
+                    </td>
+
+                    <!-- الحضور اليومي (Checkbox مربوط بالتقويم) -->
+                    <td class="py-3 px-3 text-center col-attendance">
+                        <input type="checkbox" ${isPresent ? 'checked' : ''} onchange="toggleAttendance('${student.id}', this.checked)" class="custom-checkbox" title="تسجيل حضور اليوم">
+                    </td>
+
+                    <!-- رسوم الشهر (Checkbox مربوط بالشهر) -->
+                    <td class="py-3 px-3 text-center col-fees">
+                        <input type="checkbox" ${isFeePaid ? 'checked' : ''} onchange="toggleMonthlyFee('${student.id}', this.checked)" class="custom-checkbox fee-check" title="دفع رسوم الشهر">
+                    </td>
+
+                    <!-- درجة الامتحان (ثابتة لا تحذف بتغيير اليوم) -->
+                    <td class="py-3 px-3 text-center col-exam">
+                        <input type="number" value="${student.examScore || ''}" placeholder="--" onchange="updateExamScore('${student.id}', this.value)" class="w-16 text-center py-1 px-2 rounded-lg border border-slate-200 focus:border-brand-500 outline-none font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                    </td>
+
+                    <!-- عدد مرات الغياب المحسوبة تلقائياً -->
+                    <td class="py-3 px-3 text-center col-absences">
+                        <span class="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-extrabold ${totalAbsences > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}">
+                            ${totalAbsences}
+                        </span>
+                    </td>
+
+                    <!-- رقم ولي الأمر (قابل للإظهار/الإخفاء من القائمة الجانبية) -->
+                    <td class="py-3 px-3 text-center text-xs font-bold text-slate-600 col-phone hidden" dir="ltr">
+                        ${student.phone || '-'}
+                    </td>
+
+                    <!-- زر تعديل بيانات الطالب ورقم ولي الأمر -->
+                    <td class="py-3 px-2 text-center col-edit-student">
+                        <button type="button" onclick="openEditStudentModal('${student.id}')" title="تعديل اسم الطالب ورقم ولي الأمر" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            applyColumnVisibility();
+        }
+
+        // ==================== التفاعلات داخل الجدول ====================
+        // 1. خاصية التركيز على الطالب
+        function toggleFocusStudent(studentId) {
+            if (appState.focusedStudentId === studentId) {
+                appState.focusedStudentId = null;
+            } else {
+                appState.focusedStudentId = studentId;
+            }
+            renderStudentsTable();
+        }
+
+        function clearFocusMode() {
+            appState.focusedStudentId = null;
+            renderStudentsTable();
+        }
+
+        // 2. تغيير التاريخ من التقويم
+        function onDateChange() {
+            appState.selectedDate = document.getElementById('attendance-date-picker').value || todayStr;
+            renderStudentsTable();
+            showToast(`تم عرض سجل الحضور ليوم ${appState.selectedDate}`);
+        }
+
+        // 3. تغيير الشهر من التقويم
+        function onMonthChange() {
+            appState.selectedMonth = document.getElementById('fee-month-picker').value || currentMonthStr;
+            renderStudentsTable();
+            showToast(`تم عرض رسوم شهر ${appState.selectedMonth}`);
+        }
+
+        // 4. تسجيل الحضور لطالب
+        function toggleAttendance(studentId, checked) {
+            const cls = getActiveClass();
+            const student = cls.students.find(s => s.id === studentId);
+            if (!student) return;
+
+            if (!student.attendance) student.attendance = {};
+            student.attendance[appState.selectedDate] = checked;
+            persistState();
+            renderStudentsTable();
+        }
+
+        // 5. زر تحديد الكل للحضور
+        function toggleSelectAllAttendance() {
+            const cls = getActiveClass();
+            if (!cls || cls.students.length === 0) return;
+
+            const dateKey = appState.selectedDate;
+            const allChecked = cls.students.every(st => st.attendance && st.attendance[dateKey] === true);
+            const targetState = !allChecked;
+
+            cls.students.forEach(st => {
+                if (!st.attendance) st.attendance = {};
+                st.attendance[dateKey] = targetState;
+            });
+
+            persistState();
+            renderStudentsTable();
+            showToast(targetState ? 'تم تحضير جميع طلاب الصف' : 'تم إلغاء تحديد الكل');
+        }
+
+        // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر
+        function toggleMonthlyFee(studentId, checked) {
+            const cls = getActiveClass();
+            const student = cls.students.find(s => s.id === studentId);
+            if (!student) return;
+
+            if (!student.feesPaid) student.feesPaid = {};
+            student.feesPaid[appState.selectedMonth] = checked;
+            persistState();
+
+            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto').checked;
+            if (checked && autoWhatsApp) {
+                triggerWhatsAppNotification(student, cls);
+            }
+        }
+
+        function triggerWhatsAppNotification(student, cls) {
+            const formattedDate = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+            const msg = `السلام عليكم ولي أمر الطالب/ة (${student.name}) المحترم،\nنحيط سيادتكم علماً بأنه تم استلام رسوم شهر (${appState.selectedMonth}) بنجاح اليوم الموافق ${formattedDate}.\nمجموعة: ${cls.name}\nمع تحيات: ${appState.teacher.name}`;
+            
+            document.getElementById('wa-recipient-info').textContent = `إلى ولي الأمر: ${student.phone}`;
+            document.getElementById('wa-message-preview').innerText = msg;
+
+            // تجهيز رابط واتساب دولي لمصر (20+)
+            let cleanPhone = (student.phone || '').replace(/\D/g, '');
+            if (cleanPhone.startsWith('0')) cleanPhone = '2' + cleanPhone;
+            document.getElementById('wa-direct-link').href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+
+            document.getElementById('modal-whatsapp').classList.remove('hidden');
+        }
+
+        // 7. تحديث درجة الامتحان الثابتة
+        function updateExamScore(studentId, value) {
+            const cls = getActiveClass();
+            const student = cls.students.find(s => s.id === studentId);
+            if (!student) return;
+            student.examScore = value;
+            persistState();
+        }
+
+        // 8. إضافة طالب جديد وترتيبه أبجدياً
+        function openAddStudentModal() {
+            document.getElementById('new-student-name').value = '';
+            document.getElementById('new-student-phone').value = '';
+            document.getElementById('modal-add-student').classList.remove('hidden');
+        }
+
+        function handleAddStudent(e) {
+            e.preventDefault();
+            const name = document.getElementById('new-student-name').value.trim();
+            const phone = document.getElementById('new-student-phone').value.trim();
+            const cls = getActiveClass();
+            if (!name || !cls) return;
+
+            const newStudent = {
+                id: 'st_' + Date.now(),
+                name,
+                phone,
+                examScore: '',
+                feesPaid: {},
+                attendance: { [appState.selectedDate]: true }
+            };
+
+            cls.students.push(newStudent);
+            persistState();
+            closeModal('modal-add-student');
+            renderStudentsTable();
+            showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+        }
+
+        // تعديل اسم الطالب ورقم ولي الأمر مع إعادة الترتيب الأبجدي والأكواد
+        function openEditStudentModal(studentId) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const student = cls.students.find(s => s.id === studentId);
+            if (!student) return;
+
+            document.getElementById('edit-student-id').value = student.id;
+            document.getElementById('edit-student-name').value = student.name;
+            document.getElementById('edit-student-phone').value = student.phone || '';
+            document.getElementById('modal-edit-student').classList.remove('hidden');
+        }
+
+        function handleEditStudent(e) {
+            e.preventDefault();
+            const studentId = document.getElementById('edit-student-id').value;
+            const name = document.getElementById('edit-student-name').value.trim();
+            const phone = document.getElementById('edit-student-phone').value.trim();
+            const cls = getActiveClass();
+            if (!name || !cls) return;
+
+            const student = cls.students.find(s => s.id === studentId);
+            if (!student) return;
+
+            student.name = name;
+            student.phone = phone;
+            persistState();
+            closeModal('modal-edit-student');
+            renderStudentsTable();
+            showToast(`تم تعديل بيانات "${name}" وإعادة الترتيب الأبجدي`);
+        }
+
+        // 9. زر تأكيد وحفظ التعديلات SAVE
+        function saveAllChanges() {
+            persistState();
+            if (appState.isOffline) {
+                showToast('تم حفظ التعديلات محلياً على الهاتف (سيتم الرفع عند توفر النت)');
+            } else {
+                showToast('تم تأكيد الحفظ ومزامنة البيانات مع السحابة بنجاح ✓');
+            }
+        }
+
+        // ==================== القائمة الجانبية وإعدادات العرض ====================
+        function toggleSideDrawer(open) {
+            const drawer = document.getElementById('side-drawer');
+            const overlay = document.getElementById('side-drawer-overlay');
+            if (open) {
+                overlay.classList.remove('hidden');
+                drawer.classList.remove('translate-x-full');
+            } else {
+                overlay.classList.add('hidden');
+                drawer.classList.add('translate-x-full');
+            }
+        }
+
+        function applyColumnVisibility() {
+            const showCode = document.getElementById('toggle-col-code').checked;
+            const showAttendance = document.getElementById('toggle-col-attendance').checked;
+            const showFees = document.getElementById('toggle-col-fees').checked;
+            const showExam = document.getElementById('toggle-col-exam').checked;
+            const showAbsences = document.getElementById('toggle-col-absences').checked;
+            const showPhone = document.getElementById('toggle-col-phone').checked;
+
+            document.querySelectorAll('.col-code').forEach(el => el.classList.toggle('hidden', !showCode));
+            document.querySelectorAll('.col-attendance').forEach(el => el.classList.toggle('hidden', !showAttendance));
+            document.querySelectorAll('.col-fees').forEach(el => el.classList.toggle('hidden', !showFees));
+            document.querySelectorAll('.col-exam').forEach(el => el.classList.toggle('hidden', !showExam));
+            document.querySelectorAll('.col-absences').forEach(el => el.classList.toggle('hidden', !showAbsences));
+            document.querySelectorAll('.col-phone').forEach(el => el.classList.toggle('hidden', !showPhone));
+        }
+
+        function openAttendanceLogModal() {
+            toggleSideDrawer(false);
+            const cls = getActiveClass();
+            const container = document.getElementById('log-content');
+            if (!cls) return;
+
+            let html = '';
+            const sorted = [...cls.students].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+            sorted.forEach((st, idx) => {
+                const dates = Object.entries(st.attendance || {});
+                const presentDays = dates.filter(([, v]) => v).map(([d]) => d);
+                const absentDays = dates.filter(([, v]) => !v).map(([d]) => d);
+
+                html += `
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="font-extrabold text-slate-800 mb-1">${idx + 1}. ${st.name}</div>
+                        <div class="text-emerald-700"><strong>أيام الحضور (${presentDays.length}):</strong> ${presentDays.join(' ، ') || 'لا يوجد'}</div>
+                        <div class="text-rose-700 mt-0.5"><strong>أيام الغياب (${absentDays.length}):</strong> ${absentDays.join(' ، ') || 'لا يوجد'}</div>
+                    </div>
+                `;
+            });
+
+            container.innerHTML = html || '<p class="text-center text-slate-400 py-6">لا توجد سجلات مسجلة بعد</p>';
+            document.getElementById('modal-log').classList.remove('hidden');
+        }
+
+        // أدوات مساعدة
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        let toastTimeout;
+        function showToast(message) {
+            const toast = document.getElementById('toast-notification');
+            document.getElementById('toast-text').textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+
+        // تهيئة التطبيق عند التحميل
+        window.onload = function() {
+            loadState();
+        };
+    </script>
+</body>
+</html>
