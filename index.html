@@ -813,6 +813,7 @@
             if (screenId === 'screen-classes') {
                 document.getElementById('header-teacher-name').textContent = `أهلاً بك، ${appState.teacher.name}`;
                 renderClassesList();
+                fetchClassesFromSupabase();
             }
         }
 
