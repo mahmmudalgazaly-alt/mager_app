@@ -708,13 +708,10 @@
             if (!supabaseClient) return;
             try {
                 const payload = {
-                    full_name: name,
-                    phone: phone || null,
-                    email: email || null
-                };
-                if (authUserId) {
-                    payload.auth_user_id = authUserId;
-                }
+    full_name: name,
+    phone: phone || null,
+    email: email || null
+};
 
                 // نحاول التحديث بالبريد الإلكتروني أولاً ثم الإدراج إذا لم يكن موجوداً
                 if (email) {
