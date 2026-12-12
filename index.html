@@ -899,90 +899,174 @@
         }
 
         // ==================== شاشة الصفوف الدراسية ====================
-        function renderClassesList() {
-            const container = document.getElementById('classes-list-container');
-            container.innerHTML = '';
+// ==================== شاشة الصفوف الدراسية ====================
+async function fetchClassesFromSupabase() {
+    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+    if (appState.isOffline) return;
 
-            appState.classes.forEach(cls => {
-                const row = document.createElement('div');
-                row.className = 'grid grid-cols-12 items-center px-4 sm:px-6 py-4 hover:bg-blue-50/70 transition group';
-                row.innerHTML = `
-                    <div onclick="openClassStudents('${cls.id}')" class="col-span-6 flex items-center gap-3 cursor-pointer">
-                        <div class="w-9 h-9 rounded-xl bg-blue-100 text-brand-700 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center font-bold text-sm transition">
-                            <i class="fa-solid fa-users"></i>
-                        </div>
-                        <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
-                    </div>
-                    <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
-                        <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
-                    </div>
-                    <div class="col-span-3 text-center flex items-center justify-center gap-1.5 sm:gap-2">
-                        <span onclick="openClassStudents('${cls.id}')" class="text-xs sm:text-sm font-extrabold text-brand-700 bg-blue-50 px-2.5 py-1 rounded-lg cursor-pointer">${cls.students.length} طالب</span>
-                        <button type="button" onclick="event.stopPropagation(); openEditClassModal('${cls.id}')" title="تعديل الصف والموعد" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
-                            <i class="fa-solid fa-pen-to-square text-sm"></i>
-                        </button>
-                    </div>
-                `;
-                container.appendChild(row);
+    try {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .select('id, teacher_id, name, schedule_time, created_at')
+            .eq('teacher_id', appState.teacher.id)
+            .order('created_at', { ascending: true });
+
+        if (error) {
+            console.warn('Fetch classes warning:', error.message);
+            return;
+        }
+
+        if (Array.isArray(data) && data.length > 0) {
+            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
+
+            appState.classes = data.map(row => {
+                const existingLocal = localById.get(String(row.id));
+                return {
+                    id: row.id,
+                    name: row.name,
+                    time: row.schedule_time || '',
+                    students: existingLocal ? existingLocal.students : []
+                };
             });
-        }
 
-        function openAddClassModal() {
-            document.getElementById('new-class-name').value = '';
-            document.getElementById('new-class-time').value = '';
-            document.getElementById('modal-add-class').classList.remove('hidden');
-        }
-
-        function handleAddClass(e) {
-            e.preventDefault();
-            const name = document.getElementById('new-class-name').value.trim();
-            const time = document.getElementById('new-class-time').value.trim();
-            if (!name || !time) return;
-
-            const newClass = {
-                id: 'cls_' + Date.now(),
-                name,
-                time,
-                students: []
-            };
-            appState.classes.push(newClass);
             persistState();
-            closeModal('modal-add-class');
             renderClassesList();
-            showToast(`تمت إضافة صف "${name}" بنجاح`);
+        }
+    } catch (err) {
+        console.warn('Fetch classes error:', err);
+    }
+}
+
+function renderClassesList() {
+    const container = document.getElementById('classes-list-container');
+    container.innerHTML = '';
+
+    appState.classes.forEach(cls => {
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 items-center px-4 sm:px-6 py-4 hover:bg-blue-50/70 transition group';
+        row.innerHTML = `
+            <div onclick="openClassStudents('${cls.id}')" class="col-span-6 flex items-center gap-3 cursor-pointer">
+                <div class="w-9 h-9 rounded-xl bg-blue-100 text-brand-700 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center font-bold text-sm transition">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+                <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
+            </div>
+            <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
+                <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
+            </div>
+            <div class="col-span-3 text-center flex items-center justify-center gap-1.5 sm:gap-2">
+                <span onclick="openClassStudents('${cls.id}')" class="text-xs sm:text-sm font-extrabold text-brand-700 bg-blue-50 px-2.5 py-1 rounded-lg cursor-pointer">${cls.students.length} طالب</span>
+                <button type="button" onclick="event.stopPropagation(); openEditClassModal('${cls.id}')" title="تعديل الصف والموعد" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
+                    <i class="fa-solid fa-pen-to-square text-sm"></i>
+                </button>
+            </div>
+        `;
+        container.appendChild(row);
+    });
+}
+
+function openAddClassModal() {
+    document.getElementById('new-class-name').value = '';
+    document.getElementById('new-class-time').value = '';
+    document.getElementById('modal-add-class').classList.remove('hidden');
+}
+
+async function handleAddClass(e) {
+    e.preventDefault();
+    const name = document.getElementById('new-class-name').value.trim();
+    const time = document.getElementById('new-class-time').value.trim();
+    if (!name || !time) return;
+
+    const tempId = 'cls_' + Date.now();
+    const newClass = {
+        id: tempId,
+        name,
+        time,
+        students: []
+    };
+
+    appState.classes.push(newClass);
+    persistState();
+    closeModal('modal-add-class');
+    renderClassesList();
+    showToast(`تمت إضافة صف "${name}" بنجاح`);
+
+    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .insert([{
+                teacher_id: appState.teacher.id,
+                name: name,
+                schedule_time: time
+            }])
+            .select('id, teacher_id, name, schedule_time')
+            .maybeSingle();
+
+        if (error) {
+            console.warn('Insert class warning:', error.message);
+            showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+            return;
         }
 
-        // تعديل صف دراسي قائم دون فقدان طلابه
-        function openEditClassModal(classId) {
-            const cls = appState.classes.find(c => c.id === classId);
-            if (!cls) return;
-            document.getElementById('edit-class-id').value = cls.id;
-            document.getElementById('edit-class-name').value = cls.name;
-            document.getElementById('edit-class-time').value = cls.time;
-            document.getElementById('modal-edit-class').classList.remove('hidden');
-        }
-
-        function handleEditClass(e) {
-            e.preventDefault();
-            const classId = document.getElementById('edit-class-id').value;
-            const name = document.getElementById('edit-class-name').value.trim();
-            const time = document.getElementById('edit-class-time').value.trim();
-            if (!name || !time) return;
-
-            const cls = appState.classes.find(c => c.id === classId);
-            if (!cls) return;
-
-            cls.name = name;
-            cls.time = time;
-            persistState();
-            closeModal('modal-edit-class');
-            renderClassesList();
-            if (appState.activeClassId === classId) {
-                document.getElementById('current-class-title').textContent = cls.name;
-                document.getElementById('current-class-time').textContent = cls.time;
+        if (data && data.id) {
+            const target = appState.classes.find(c => c.id === tempId);
+            if (target) {
+                target.id = data.id;
+                if (appState.activeClassId === tempId) {
+                    appState.activeClassId = data.id;
+                }
+                persistState();
+                renderClassesList();
             }
-            showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
         }
+    }
+}
+
+function openEditClassModal(classId) {
+    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    if (!cls) return;
+    document.getElementById('edit-class-id').value = cls.id;
+    document.getElementById('edit-class-name').value = cls.name;
+    document.getElementById('edit-class-time').value = cls.time;
+    document.getElementById('modal-edit-class').classList.remove('hidden');
+}
+
+async function handleEditClass(e) {
+    e.preventDefault();
+    const classId = document.getElementById('edit-class-id').value;
+    const name = document.getElementById('edit-class-name').value.trim();
+    const time = document.getElementById('edit-class-time').value.trim();
+    if (!name || !time) return;
+
+    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    if (!cls) return;
+
+    cls.name = name;
+    cls.time = time;
+    persistState();
+    closeModal('modal-edit-class');
+    renderClassesList();
+
+    if (String(appState.activeClassId) === String(classId)) {
+        document.getElementById('current-class-title').textContent = cls.name;
+        document.getElementById('current-class-time').textContent = cls.time;
+    }
+    showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
+
+    if (supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
+        const { error } = await supabaseClient
+            .from('classes')
+            .update({
+                name: name,
+                schedule_time: time
+            })
+            .eq('id', cls.id);
+
+        if (error) {
+            console.warn('Update class warning:', error.message);
+        }
+    }
+}
 
         // ==================== شاشة جدول الطلاب وإدارة الصف ====================
         function openClassStudents(classId) {
