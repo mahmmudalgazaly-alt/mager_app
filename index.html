@@ -1396,21 +1396,16 @@ async function handleEditClass(e) {
             }
         }
         // 8. إضافة طالب جديد وترتيبه أبجدياً
-        function openAddStudentModal() {
-            document.getElementById('new-student-name').value = '';
-            document.getElementById('new-student-phone').value = '';
-            document.getElementById('modal-add-student').classList.remove('hidden');
-        }
-
-        function handleAddStudent(e) {
+async function handleAddStudent(e) {
             e.preventDefault();
             const name = document.getElementById('new-student-name').value.trim();
             const phone = document.getElementById('new-student-phone').value.trim();
             const cls = getActiveClass();
             if (!name || !cls) return;
 
+            const tempId = 'st_' + Date.now();
             const newStudent = {
-                id: 'st_' + Date.now(),
+                id: tempId,
                 name,
                 phone,
                 examScore: '',
@@ -1423,13 +1418,47 @@ async function handleEditClass(e) {
             closeModal('modal-add-student');
             renderStudentsTable();
             showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+
+            if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+                const { data, error } = await supabaseClient
+                    .from('students')
+                    .insert([{
+                        teacher_id: appState.teacher.id,
+                        name: name,
+                        parent_phone: phone || null,
+                        exam_score: null
+                    }])
+                    .select('id, teacher_id, name, parent_phone, exam_score')
+                    .maybeSingle();
+
+                if (error) {
+                    console.warn('Insert student warning:', error.message);
+                    showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+                    return;
+                }
+
+                if (data && data.id) {
+                    const target = cls.students.find(s => s.id === tempId);
+                    if (target) {
+                        target.id = data.id;
+                        persistState();
+                        renderStudentsTable();
+                    }
+                }
+            }
+        }
+            cls.students.push(newStudent);
+            persistState();
+            closeModal('modal-add-student');
+            renderStudentsTable();
+            showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
         }
 
         // تعديل اسم الطالب ورقم ولي الأمر مع إعادة الترتيب الأبجدي والأكواد
         function openEditStudentModal(studentId) {
             const cls = getActiveClass();
             if (!cls) return;
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             document.getElementById('edit-student-id').value = student.id;
@@ -1438,6 +1467,38 @@ async function handleEditClass(e) {
             document.getElementById('modal-edit-student').classList.remove('hidden');
         }
 
+        async function handleEditStudent(e) {
+            e.preventDefault();
+            const studentId = document.getElementById('edit-student-id').value;
+            const name = document.getElementById('edit-student-name').value.trim();
+            const phone = document.getElementById('edit-student-phone').value.trim();
+            const cls = getActiveClass();
+            if (!name || !cls) return;
+
+            const student = cls.students.find(s => String(s.id) === String(studentId));
+            if (!student) return;
+
+            student.name = name;
+            student.phone = phone;
+            persistState();
+            closeModal('modal-edit-student');
+            renderStudentsTable();
+            showToast(`تم تعديل بيانات "${name}" وإعادة الترتيب الأبجدي`);
+
+            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
+                const { error } = await supabaseClient
+                    .from('students')
+                    .update({
+                        name: name,
+                        parent_phone: phone || null
+                    })
+                    .eq('id', student.id);
+
+                if (error) {
+                    console.warn('Update student warning:', error.message);
+                }
+            }
+        }
         function handleEditStudent(e) {
             e.preventDefault();
             const studentId = document.getElementById('edit-student-id').value;
