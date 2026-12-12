@@ -1104,7 +1104,7 @@ async function handleEditClass(e) {
 }
 
         // ==================== شاشة جدول الطلاب وإدارة الصف ====================
-        function openClassStudents(classId) {
+      function openClassStudents(classId) {
             appState.activeClassId = classId;
             appState.focusedStudentId = null;
             
@@ -1119,10 +1119,11 @@ async function handleEditClass(e) {
 
             navigateTo('screen-students');
             renderStudentsTable();
+            fetchStudentsFromSupabase();
         }
 
         function getActiveClass() {
-            return appState.classes.find(c => c.id === appState.activeClassId);
+            return appState.classes.find(c => String(c.id) === String(appState.activeClassId));
         }
 
         // حساب إجمالي مرات الغياب من السجل التاريخي
@@ -1239,6 +1240,50 @@ async function handleEditClass(e) {
             applyColumnVisibility();
         }
 
+        async function fetchStudentsFromSupabase() {
+            if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+            if (appState.isOffline) return;
+
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('students')
+                    .select('id, teacher_id, name, parent_phone, exam_score')
+                    .eq('teacher_id', appState.teacher.id);
+
+                if (error) {
+                    console.warn('Fetch students warning:', error.message);
+                    return;
+                }
+
+                if (Array.isArray(data) && data.length > 0) {
+                    const localById = new Map(cls.students.map(s => [String(s.id), s]));
+                    const localByName = new Map(cls.students.map(s => [s.name.trim(), s]));
+
+                    cls.students = data.map(row => {
+                        const match = localById.get(String(row.id)) || localByName.get((row.name || '').trim());
+                        return {
+                            id: row.id,
+                            name: row.name,
+                            phone: row.parent_phone || (match ? match.phone : ''),
+                            examScore: row.exam_score !== null && row.exam_score !== undefined
+                                ? String(row.exam_score)
+                                : (match ? match.examScore : ''),
+                            feesPaid: match ? (match.feesPaid || {}) : {},
+                            attendance: match ? (match.attendance || {}) : {}
+                        };
+                    });
+
+                    persistState();
+                    renderStudentsTable();
+                }
+            } catch (err) {
+                console.warn('Fetch students error:', err);
+            }
+        }
+
         // ==================== التفاعلات داخل الجدول ====================
         // 1. خاصية التركيز على الطالب
         function toggleFocusStudent(studentId) {
@@ -1331,14 +1376,25 @@ async function handleEditClass(e) {
         }
 
         // 7. تحديث درجة الامتحان الثابتة
-        function updateExamScore(studentId, value) {
+        async function updateExamScore(studentId, value) {
             const cls = getActiveClass();
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
             student.examScore = value;
             persistState();
-        }
 
+            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
+                const numericScore = value === '' ? null : Number(value);
+                const { error } = await supabaseClient
+                    .from('students')
+                    .update({ exam_score: numericScore })
+                    .eq('id', student.id);
+
+                if (error) {
+                    console.warn('Update exam score warning:', error.message);
+                }
+            }
+        }
         // 8. إضافة طالب جديد وترتيبه أبجدياً
         function openAddStudentModal() {
             document.getElementById('new-student-name').value = '';
