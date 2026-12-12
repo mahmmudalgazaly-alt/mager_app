@@ -936,7 +936,42 @@ async function fetchClassesFromSupabase() {
         console.warn('Fetch classes error:', err);
     }
 }
+async function fetchClassesFromSupabase() {
+    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+    if (appState.isOffline) return;
 
+    try {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .select('id, teacher_id, name, schedule_time, created_at')
+            .eq('teacher_id', appState.teacher.id)
+            .order('created_at', { ascending: true });
+
+        if (error) {
+            console.warn('Fetch classes warning:', error.message);
+            return;
+        }
+
+        if (Array.isArray(data) && data.length > 0) {
+            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
+
+            appState.classes = data.map(row => {
+                const existingLocal = localById.get(String(row.id));
+                return {
+                    id: row.id,
+                    name: row.name,
+                    time: row.schedule_time || '',
+                    students: existingLocal ? existingLocal.students : []
+                };
+            });
+
+            persistState();
+            renderClassesList();
+        }
+    } catch (err) {
+        console.warn('Fetch classes error:', err);
+    }
+}
 function renderClassesList() {
     const container = document.getElementById('classes-list-container');
     container.innerHTML = '';
