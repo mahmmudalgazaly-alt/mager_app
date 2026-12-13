@@ -1447,13 +1447,6 @@ async function handleAddStudent(e) {
                 }
             }
         }
-            cls.students.push(newStudent);
-            persistState();
-            closeModal('modal-add-student');
-            renderStudentsTable();
-            showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
-        }
-
         // تعديل اسم الطالب ورقم ولي الأمر مع إعادة الترتيب الأبجدي والأكواد
         function openEditStudentModal(studentId) {
             const cls = getActiveClass();
