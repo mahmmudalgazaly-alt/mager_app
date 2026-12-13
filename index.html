@@ -1492,24 +1492,7 @@ async function handleAddStudent(e) {
                 }
             }
         }
-        function handleEditStudent(e) {
-            e.preventDefault();
-            const studentId = document.getElementById('edit-student-id').value;
-            const name = document.getElementById('edit-student-name').value.trim();
-            const phone = document.getElementById('edit-student-phone').value.trim();
-            const cls = getActiveClass();
-            if (!name || !cls) return;
-
-            const student = cls.students.find(s => s.id === studentId);
-            if (!student) return;
-
-            student.name = name;
-            student.phone = phone;
-            persistState();
-            closeModal('modal-edit-student');
-            renderStudentsTable();
-            showToast(`تم تعديل بيانات "${name}" وإعادة الترتيب الأبجدي`);
-        }
+        
 
         // 9. زر تأكيد وحفظ التعديلات SAVE
         function saveAllChanges() {
