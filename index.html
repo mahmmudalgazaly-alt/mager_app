@@ -1397,10 +1397,10 @@ async function handleEditClass(e) {
         }
 
         // 8. إضافة طالب جديد وترتيبه أبجدياً
-        function openAddStudentModal() {
-    const cls = getActiveClass();
+   function openAddStudentModal() {
+    const cls = typeof getActiveClass === 'function' ? getActiveClass() : null;
     if (!cls) {
-        showToast('اختر صفاً دراسياً أولاً');
+        if (typeof showToast === 'function') showToast('اختر صفاً دراسياً أولاً');
         return;
     }
 
