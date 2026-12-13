@@ -1394,9 +1394,10 @@ async function handleEditClass(e) {
                     console.warn('Update exam score warning:', error.message);
                 }
             }
-        
+        }
+
         // 8. إضافة طالب جديد وترتيبه أبجدياً
-async function handleAddStudent(e) {
+        async function handleAddStudent(e) {
             e.preventDefault();
             const name = document.getElementById('new-student-name').value.trim();
             const phone = document.getElementById('new-student-phone').value.trim();
