@@ -1397,6 +1397,24 @@ async function handleEditClass(e) {
         }
 
         // 8. إضافة طالب جديد وترتيبه أبجدياً
+        function openAddStudentModal() {
+    const cls = getActiveClass();
+    if (!cls) {
+        showToast('اختر صفاً دراسياً أولاً');
+        return;
+    }
+
+    const nameInput = document.getElementById('new-student-name');
+    const phoneInput = document.getElementById('new-student-phone');
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
+
+    const modal = document.getElementById('modal-add-student');
+    if (modal) {
+        modal.classList.remove('hidden');
+        if (nameInput) nameInput.focus();
+    }
+}
         async function handleAddStudent(e) {
             e.preventDefault();
             const name = document.getElementById('new-student-name').value.trim();
