@@ -1318,6 +1318,7 @@ async function handleEditClass(e) {
 
             if (!student.attendance) student.attendance = {};
             student.attendance[appState.selectedDate] = checked;
+            syncStudentAttendanceToSupabase(student);
             persistState();
             renderStudentsTable();
         }
@@ -1342,21 +1343,24 @@ async function handleEditClass(e) {
         }
 
         // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر
-        function toggleMonthlyFee(studentId, checked) {
+      async function toggleMonthlyFee(studentId, checked) {
             const cls = getActiveClass();
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             if (!student.feesPaid) student.feesPaid = {};
             student.feesPaid[appState.selectedMonth] = checked;
             persistState();
 
-            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto').checked;
+            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto')?.checked;
             if (checked && autoWhatsApp) {
                 triggerWhatsAppNotification(student, cls);
             }
-        }
 
+            if (typeof syncStudentFeesToSupabase === 'function') {
+                await syncStudentFeesToSupabase(student);
+            }
+        }
         function triggerWhatsAppNotification(student, cls) {
             const formattedDate = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
             const msg = `السلام عليكم ولي أمر الطالب/ة (${student.name}) المحترم،\nنحيط سيادتكم علماً بأنه تم استلام رسوم شهر (${appState.selectedMonth}) بنجاح اليوم الموافق ${formattedDate}.\nمجموعة: ${cls.name}\nمع تحيات: ${appState.teacher.name}`;
@@ -1510,7 +1514,36 @@ async function handleAddStudent(e) {
                 }
             }
         }
-        
+        async function syncStudentAttendanceToSupabase(student) {
+            if (!supabaseClient || appState.isOffline) return;
+            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+
+            const { error } = await supabaseClient
+                .from('students')
+                .update({ attendance: student.attendance || {} })
+                .eq('id', student.id);
+
+            if (error) {
+                console.warn('Attendance sync warning:', error.message);
+                showToast('تم حفظ الحضور محلياً وسيتم المزامنة لاحقاً');
+            }
+        }
+
+        async function syncStudentFeesToSupabase(student) {
+            if (!supabaseClient || appState.isOffline) return;
+            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+
+            const { error } = await supabaseClient
+                .from('students')
+                .update({ fees_paid: student.feesPaid || {} })
+                .eq('id', student.id);
+
+            if (error) {
+                console.warn('Fees sync warning:', error.message);
+                showToast('تم حفظ الرسوم محلياً وسيتم المزامنة لاحقاً');
+            }
+        }
+
 
         // 9. زر تأكيد وحفظ التعديلات SAVE
         function saveAllChanges() {
