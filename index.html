@@ -988,6 +988,13 @@ function renderClassesList() {
                 </div>
                 <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
             </div>
+            <button
+    type="button"
+    onclick="event.stopPropagation(); deleteClass('${cls.id}')"
+    title="حذف الصف"
+    class="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition">
+    <i class="fa-solid fa-trash-can text-sm"></i>
+</button>
             <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
                 <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
             </div>
@@ -1104,6 +1111,65 @@ async function handleEditClass(e) {
         }
     }
 }
+        async function deleteClass(classId) {
+    const cls = appState.classes.find(
+        c => String(c.id) === String(classId)
+    );
+
+    if (!cls) return;
+
+    const confirmed = confirm(
+        `هل أنت متأكد من حذف صف "${cls.name}"؟\n\n` +
+        `تنبيه: قاعدة البيانات مضبوطة على حذف طلاب الصف وسجلاتهم المرتبطة تلقائياً.\n\n` +
+        `هذا الحذف نهائي ولا يمكن التراجع عنه.`
+    );
+
+    if (!confirmed) return;
+
+    const isTemporary = String(cls.id).startsWith('cls_');
+
+    if (!isTemporary && appState.isOffline) {
+        showToast('اتصل بالإنترنت أولاً لحذف الصف');
+        return;
+    }
+
+    if (!isTemporary) {
+        if (!supabaseClient || !appState.teacher.id) {
+            showToast('تعذر الاتصال بقاعدة البيانات');
+            return;
+        }
+
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .delete()
+            .eq('id', cls.id)
+            .eq('teacher_id', appState.teacher.id)
+            .select('id')
+            .maybeSingle();
+
+        if (error || !data) {
+            console.error('Delete class error:', error);
+            showToast('فشل حذف الصف من قاعدة البيانات');
+            return;
+        }
+    }
+
+    appState.classes = appState.classes.filter(
+        c => String(c.id) !== String(classId)
+    );
+
+    if (String(appState.activeClassId) === String(classId)) {
+        appState.activeClassId = null;
+    }
+
+    appState.focusedStudentId = null;
+
+    persistState();
+    renderClassesList();
+
+    showToast(`تم حذف صف "${cls.name}" وطلابه`);
+}
+        
 
         // ==================== شاشة جدول الطلاب وإدارة الصف ====================
       function openClassStudents(classId) {
@@ -1203,9 +1269,18 @@ async function handleEditClass(e) {
                     </td>
 
                     <!-- الحضور اليومي (Checkbox مربوط بالتقويم) -->
-                    <td class="py-3 px-3 text-center col-attendance">
-                        <input type="checkbox" ${isPresent ? 'checked' : ''} onchange="toggleAttendance('${student.id}', this.checked)" class="custom-checkbox" title="تسجيل حضور اليوم">
-                    </td>
+                    <td class="py-3 px-3 text-center col-fees">
+    <div class="inline-flex items-center justify-center gap-1.5">
+        <input
+            type="checkbox"
+            ${isFeePaid ? 'checked disabled' : ''}
+            onchange="toggleMonthlyFee('${student.id}', this.checked)"
+            class="custom-checkbox fee-check ${isFeePaid ? 'opacity-70 cursor-not-allowed' : ''}"
+            title="${isFeePaid ? 'تم دفع الرسوم وقفلها' : 'تسجيل دفع الرسوم'}"
+        >
+        ${isFeePaid ? '<i class="fa-solid fa-lock text-emerald-700 text-xs"></i>' : ''}
+    </div>
+</td>
 
                     <!-- رسوم الشهر (Checkbox مربوط بالشهر) -->
                     <td class="py-3 px-3 text-center col-fees">
@@ -1230,11 +1305,27 @@ async function handleEditClass(e) {
                     </td>
 
                     <!-- زر تعديل بيانات الطالب ورقم ولي الأمر -->
-                    <td class="py-3 px-2 text-center col-edit-student">
-                        <button type="button" onclick="openEditStudentModal('${student.id}')" title="تعديل اسم الطالب ورقم ولي الأمر" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
-                            <i class="fa-solid fa-pen-to-square"></i>
-                        </button>
-                    </td>
+                    <td class="py-3 px-1 text-center col-edit-student">
+    <div class="inline-flex items-center justify-center gap-1">
+
+        <button
+            type="button"
+            onclick="openEditStudentModal('${student.id}')"
+            title="تعديل بيانات الطالب"
+            class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100 transition">
+            <i class="fa-solid fa-pen-to-square"></i>
+        </button>
+
+        <button
+            type="button"
+            onclick="deleteStudent('${student.id}')"
+            title="حذف الطالب"
+            class="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition">
+            <i class="fa-solid fa-trash-can"></i>
+        </button>
+
+    </div>
+</td>
                 `;
                 tbody.appendChild(tr);
             });
@@ -1346,23 +1437,64 @@ async function handleEditClass(e) {
 
         // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر
       async function toggleMonthlyFee(studentId, checked) {
-            const cls = getActiveClass();
-            const student = cls.students.find(s => String(s.id) === String(studentId));
-            if (!student) return;
+    const cls = getActiveClass();
+    if (!cls) return;
 
-            if (!student.feesPaid) student.feesPaid = {};
-            student.feesPaid[appState.selectedMonth] = checked;
+    const student = cls.students.find(
+        s => String(s.id) === String(studentId)
+    );
+
+    if (!student) return;
+
+    const month = appState.selectedMonth;
+
+    if (!student.feesPaid) {
+        student.feesPaid = {};
+    }
+
+    // منع إلغاء رسوم سبق تسجيل دفعها
+    if (student.feesPaid[month] === true) {
+        renderStudentsTable();
+        return;
+    }
+
+    // لا نسجل الدفع إلا عند تحديد الصح
+    if (!checked) return;
+
+    const oldValue = student.feesPaid[month];
+
+    student.feesPaid[month] = true;
+
+    persistState();
+    renderStudentsTable();
+
+    // المزامنة إذا كان الطالب محفوظاً على السحابة
+    if (
+        !appState.isOffline &&
+        supabaseClient &&
+        !String(student.id).startsWith('st_')
+    ) {
+        const saved = await syncStudentFeesToSupabase(student);
+
+        if (!saved) {
+            student.feesPaid[month] = oldValue;
             persistState();
+            renderStudentsTable();
 
-            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto')?.checked;
-            if (checked && autoWhatsApp) {
-                triggerWhatsAppNotification(student, cls);
-            }
-
-            if (typeof syncStudentFeesToSupabase === 'function') {
-                await syncStudentFeesToSupabase(student);
-            }
+            showToast('لم يتم حفظ الرسوم على السحابة. حاول مرة أخرى');
+            return;
         }
+    } else {
+        showToast('تم تسجيل الدفع محلياً؛ المزامنة السحابية معلقة');
+    }
+
+    const autoWhatsApp =
+        document.getElementById('toggle-whatsapp-auto')?.checked;
+
+    if (autoWhatsApp) {
+        triggerWhatsAppNotification(student, cls);
+    }
+}
         function triggerWhatsAppNotification(student, cls) {
             const formattedDate = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
             const msg = `السلام عليكم ولي أمر الطالب/ة (${student.name}) المحترم،\nنحيط سيادتكم علماً بأنه تم استلام رسوم شهر (${appState.selectedMonth}) بنجاح اليوم الموافق ${formattedDate}.\nمجموعة: ${cls.name}\nمع تحيات: ${appState.teacher.name}`;
@@ -1516,6 +1648,65 @@ async function handleAddStudent(e) {
                 }
             }
         }
+        async function deleteStudent(studentId) {
+    const cls = getActiveClass();
+    if (!cls) return;
+
+    const student = cls.students.find(
+        s => String(s.id) === String(studentId)
+    );
+
+    if (!student) return;
+
+    const confirmed = confirm(
+        `هل أنت متأكد من حذف الطالب "${student.name}"؟\n\nسيتم حذف بياناته وسجلاته من قاعدة البيانات.`
+    );
+
+    if (!confirmed) return;
+
+    const isTemporary = String(student.id).startsWith('st_');
+
+    // منع حذف سجل سحابي دون اتصال بالإنترنت
+    if (!isTemporary && appState.isOffline) {
+        showToast('اتصل بالإنترنت أولاً لحذف الطالب');
+        return;
+    }
+
+    if (!isTemporary) {
+        if (!supabaseClient || !appState.teacher.id) {
+            showToast('تعذر الاتصال بقاعدة البيانات');
+            return;
+        }
+
+        const { data, error } = await supabaseClient
+            .from('students')
+            .delete()
+            .eq('id', student.id)
+            .eq('teacher_id', appState.teacher.id)
+            .eq('class_id', cls.id)
+            .select('id')
+            .maybeSingle();
+
+        if (error || !data) {
+            console.error('Delete student error:', error);
+            showToast('فشل حذف الطالب من قاعدة البيانات');
+            return;
+        }
+    }
+
+    cls.students = cls.students.filter(
+        s => String(s.id) !== String(studentId)
+    );
+
+    if (String(appState.focusedStudentId) === String(studentId)) {
+        appState.focusedStudentId = null;
+    }
+
+    persistState();
+    renderStudentsTable();
+
+    showToast(`تم حذف الطالب "${student.name}" بنجاح`);
+}
         async function syncStudentAttendanceToSupabase(student) {
             if (!supabaseClient || appState.isOffline) return;
             if (!student || !student.id || String(student.id).startsWith('st_')) return;
@@ -1532,19 +1723,35 @@ async function handleAddStudent(e) {
         }
 
         async function syncStudentFeesToSupabase(student) {
-            if (!supabaseClient || appState.isOffline) return;
-            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+    if (
+        !supabaseClient ||
+        appState.isOffline ||
+        !appState.teacher.id ||
+        !student ||
+        !student.id ||
+        String(student.id).startsWith('st_')
+    ) {
+        return false;
+    }
 
-            const { error } = await supabaseClient
-                .from('students')
-                .update({ fees_paid: student.feesPaid || {} })
-                .eq('id', student.id);
+    const { data, error } = await supabaseClient
+        .from('students')
+        .update({
+            fees_paid: student.feesPaid || {}
+        })
+        .eq('id', student.id)
+        .eq('teacher_id', appState.teacher.id)
+        .eq('class_id', student.classId || getActiveClass()?.id)
+        .select('id')
+        .maybeSingle();
 
-            if (error) {
-                console.warn('Fees sync warning:', error.message);
-                showToast('تم حفظ الرسوم محلياً وسيتم المزامنة لاحقاً');
-            }
-        }
+    if (error || !data) {
+        console.error('Fees sync error:', error);
+        return false;
+    }
+
+    return true;
+}
 
 
         // 9. زر تأكيد وحفظ التعديلات SAVE 
