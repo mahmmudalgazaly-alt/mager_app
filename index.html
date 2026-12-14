@@ -334,17 +334,17 @@
         <!-- جدول الطلاب الرئيسي -->
         <main class="max-w-6xl w-full mx-auto px-3 sm:px-6 py-3 flex-1 pb-28">
             <div class="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-x-auto">
-                <table class="w-full text-right border-collapse sm:min-w-[600px]" id="students-table">
+                <table class="w-full text-right border-collapse min-w-[600px]" id="students-table">
                     <thead>
                         <tr class="bg-gradient-to-l from-brand-700 to-brand-600 text-white text-xs sm:text-sm font-bold">
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-14 col-code">كود</th>
-                            <th class="py-3.5 px-2 sm:px-4 min-w-[110px] sm:min-w-[160px]">اسم الطالب</th>
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-24 col-attendance">الحضور</th>
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-24 col-fees">رسوم الشهر</th>
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-28 col-exam">درجة الامتحان</th>
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-24 col-absences">مرات الغياب</th>
-                            <th class="py-3.5 px-1.5 sm:px-3 text-center sm:w-36 col-phone hidden">رقم ولي الأمر</th>
-                            <th class="py-3.5 px-1 sm:px-2 text-center sm:w-20 col-edit-student">تعديل</th>
+                            <th class="py-3.5 px-3 text-center w-14 col-code">كود</th>
+                            <th class="py-3.5 px-4 min-w-[160px]">اسم الطالب</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-attendance">الحضور</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-fees">رسوم الشهر</th>
+                            <th class="py-3.5 px-3 text-center w-28 col-exam">درجة الامتحان</th>
+                            <th class="py-3.5 px-3 text-center w-24 col-absences">مرات الغياب</th>
+                            <th class="py-3.5 px-3 text-center w-36 col-phone hidden">رقم ولي الأمر</th>
+                            <th class="py-3.5 px-2 text-center w-16 col-edit-student">تعديل</th>
                         </tr>
                     </thead>
                     <tbody id="students-tbody" class="divide-y divide-slate-100 text-sm">
@@ -507,9 +507,6 @@
                     <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">حفظ التعديلات</button>
                     <button type="button" onclick="closeModal('modal-edit-class')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
                 </div>
-                <button type="button" onclick="deleteClassFromModal()" class="w-full py-2.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-sm transition">
-                    <i class="fa-solid fa-trash ml-1"></i> حذف الصف نهائياً
-                </button>
             </form>
         </div>
     </div>
@@ -1129,109 +1126,10 @@ async function handleEditClass(e) {
             return appState.classes.find(c => String(c.id) === String(appState.activeClassId));
         }
 
-        // ==================== حساب الغياب (تراكمي: يزيد أو يثبت ولا ينقص أبداً) ====================
-        // الغياب يُحسب للأيام المنتهية فقط (قبل اليوم الحالي)، فتعليم اليوم الحالي لا يغيّر الرقم
-        function getTodayStr() {
-            return new Date().toISOString().split('T')[0];
-        }
-
+        // حساب إجمالي مرات الغياب من السجل التاريخي
         function calculateTotalAbsences(student) {
-            const today = getTodayStr();
-            const att = student.attendance || {};
-            const pastAbsences = Object.keys(att).filter(d => d < today && att[d] === false).length;
-            return Math.max(Number(student.recordedAbsences || 0), pastAbsences);
-        }
-
-        // تثبيت العدّاد التراكمي على بيانات الطلاب الأصلية
-        function refreshRecordedAbsences() {
-            (appState.classes || []).forEach(c => {
-                (c.students || []).forEach(s => {
-                    s.recordedAbsences = calculateTotalAbsences(s);
-                });
-            });
-        }
-
-        // عند عبور اليوم: كل من لم يُسجَّل حضوره في الأيام المنتهية يُسجَّل غائباً تلقائياً
-        function finalizePastDays() {
-            const today = getTodayStr();
-            const from = appState.lastProcessedDate;
-            if (!from) {
-                appState.lastProcessedDate = today;
-                persistState();
-                return false;
-            }
-            if (from >= today) return false;
-
-            (appState.classes || []).forEach(c => {
-                const dates = new Set();
-                (c.students || []).forEach(s => {
-                    Object.keys(s.attendance || {}).forEach(d => {
-                        if (d >= from && d < today) dates.add(d);
-                    });
-                });
-                dates.forEach(d => {
-                    (c.students || []).forEach(s => {
-                        if (s.joinedDate && d < s.joinedDate) return;
-                        if (!s.attendance) s.attendance = {};
-                        if (s.attendance[d] === undefined) s.attendance[d] = false;
-                    });
-                });
-            });
-
-            refreshRecordedAbsences();
-            appState.lastProcessedDate = today;
-            appState.pendingCloudUpload = true;
-            persistState();
-            return true;
-        }
-
-        // رفع سجلات الحضور كلها دفعة واحدة للسحابة (يرجع true لو نجح الكل)
-        async function uploadAttendanceToCloud() {
-            if (!supabaseClient || !appState.teacher || !appState.teacher.id) return false;
-            let allOk = true;
-            for (const c of appState.classes || []) {
-                for (const s of c.students || []) {
-                    if (!s.id || String(s.id).startsWith('st_')) continue;
-                    const { error } = await supabaseClient
-                        .from('students')
-                        .update({ attendance: s.attendance || {} })
-                        .eq('id', s.id);
-                    if (error) {
-                        console.warn('Attendance upload warning:', error.message);
-                        allOk = false;
-                    }
-                }
-            }
-            return allOk;
-        }
-
-        let endOfDayRunning = false;
-        async function runEndOfDayProcess() {
-            if (endOfDayRunning) return;
-            endOfDayRunning = true;
-            try {
-                const rolled = finalizePastDays();
-                if (rolled) {
-                    const studentsScreen = document.getElementById('screen-students');
-                    if (studentsScreen && !studentsScreen.classList.contains('hidden')) renderStudentsTable();
-                }
-                if (appState.pendingCloudUpload) {
-                    if (appState.isOffline) {
-                        if (rolled) showToast('تم تسجيل غياب اليوم السابق، وسيتم رفع الحضور للسحابة عند توفر النت');
-                    } else if (supabaseClient && appState.teacher && appState.teacher.id) {
-                        const ok = await uploadAttendanceToCloud();
-                        if (ok) {
-                            appState.pendingCloudUpload = false;
-                            persistState();
-                            showToast('تم رفع سجل الحضور للسحابة تلقائياً وتسجيل غياب من لم يحضر ✓');
-                        }
-                    }
-                }
-            } catch (e) {
-                console.warn('End of day process warning:', e);
-            } finally {
-                endOfDayRunning = false;
-            }
+            if (!student.attendance) return 0;
+            return Object.values(student.attendance).filter(status => status === false).length;
         }
 
         function renderStudentsTable() {
@@ -1290,12 +1188,12 @@ async function handleEditClass(e) {
                 
                 tr.innerHTML = `
                     <!-- كود الطالب -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center font-extrabold text-brand-700 col-code">
+                    <td class="py-3 px-3 text-center font-extrabold text-brand-700 col-code">
                         <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-xs">${student.sequentialCode}</span>
                     </td>
 
                     <!-- اسم الطالب (قابل للضغط لتفعيل وضع التركيز) -->
-                    <td class="py-2.5 px-2 sm:px-4">
+                    <td class="py-3 px-4">
                         <button type="button" onclick="toggleFocusStudent('${student.id}')" class="text-right font-extrabold text-slate-800 hover:text-brand-700 flex items-center gap-2 group w-full">
                             <span>${student.name}</span>
                             <i class="fa-solid fa-crosshairs text-xs ${isFocused ? 'text-brand-600' : 'text-slate-300 opacity-0 group-hover:opacity-100'} transition"></i>
@@ -1303,42 +1201,37 @@ async function handleEditClass(e) {
                     </td>
 
                     <!-- الحضور اليومي (Checkbox مربوط بالتقويم) -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center col-attendance">
+                    <td class="py-3 px-3 text-center col-attendance">
                         <input type="checkbox" ${isPresent ? 'checked' : ''} onchange="toggleAttendance('${student.id}', this.checked)" class="custom-checkbox" title="تسجيل حضور اليوم">
                     </td>
 
-                    <!-- رسوم الشهر (Checkbox مربوط بالشهر - تُقفل بعد الدفع) -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center col-fees">
-                        <input type="checkbox" ${isFeePaid ? 'checked disabled' : ''} onchange="toggleMonthlyFee('${student.id}', this.checked)" class="custom-checkbox fee-check" ${isFeePaid ? 'style="cursor:not-allowed;opacity:0.85"' : ''} title="${isFeePaid ? 'تم دفع رسوم الشهر (مقفول)' : 'دفع رسوم الشهر'}">
+                    <!-- رسوم الشهر (Checkbox مربوط بالشهر) -->
+                    <td class="py-3 px-3 text-center col-fees">
+                        <input type="checkbox" ${isFeePaid ? 'checked' : ''} onchange="toggleMonthlyFee('${student.id}', this.checked)" class="custom-checkbox fee-check" title="دفع رسوم الشهر">
                     </td>
 
                     <!-- درجة الامتحان (ثابتة لا تحذف بتغيير اليوم) -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center col-exam">
-                        <input type="number" value="${student.examScore || ''}" placeholder="--" onchange="updateExamScore('${student.id}', this.value)" class="w-12 sm:w-16 text-center py-1 px-1 sm:px-2 rounded-lg border border-slate-200 focus:border-brand-500 outline-none font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                    <td class="py-3 px-3 text-center col-exam">
+                        <input type="number" value="${student.examScore || ''}" placeholder="--" onchange="updateExamScore('${student.id}', this.value)" class="w-16 text-center py-1 px-2 rounded-lg border border-slate-200 focus:border-brand-500 outline-none font-bold text-slate-800 bg-slate-50 focus:bg-white">
                     </td>
 
                     <!-- عدد مرات الغياب المحسوبة تلقائياً -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center col-absences">
+                    <td class="py-3 px-3 text-center col-absences">
                         <span class="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-extrabold ${totalAbsences > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}">
                             ${totalAbsences}
                         </span>
                     </td>
 
                     <!-- رقم ولي الأمر (قابل للإظهار/الإخفاء من القائمة الجانبية) -->
-                    <td class="py-2.5 px-1.5 sm:px-3 text-center text-xs font-bold text-slate-600 col-phone hidden" dir="ltr">
+                    <td class="py-3 px-3 text-center text-xs font-bold text-slate-600 col-phone hidden" dir="ltr">
                         ${student.phone || '-'}
                     </td>
 
-                    <!-- زر تعديل وحذف الطالب -->
-                    <td class="py-2.5 px-1 sm:px-2 text-center col-edit-student">
-                        <div class="inline-flex items-center gap-0.5 sm:gap-1">
-                            <button type="button" onclick="openEditStudentModal('${student.id}')" title="تعديل اسم الطالب ورقم ولي الأمر" class="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
-                                <i class="fa-solid fa-pen-to-square"></i>
-                            </button>
-                            <button type="button" onclick="deleteStudent('${student.id}')" title="حذف الطالب" class="p-1.5 sm:p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
-                                <i class="fa-solid fa-trash"></i>
-                            </button>
-                        </div>
+                    <!-- زر تعديل بيانات الطالب ورقم ولي الأمر -->
+                    <td class="py-3 px-2 text-center col-edit-student">
+                        <button type="button" onclick="openEditStudentModal('${student.id}')" title="تعديل اسم الطالب ورقم ولي الأمر" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                        </button>
                     </td>
                 `;
                 tbody.appendChild(tr);
@@ -1417,15 +1310,15 @@ async function handleEditClass(e) {
             showToast(`تم عرض رسوم شهر ${appState.selectedMonth}`);
         }
 
-        // 4. تسجيل الحضور لطالب (محلياً فقط - الرفع للسحابة مرة واحدة آخر اليوم أو بزر SAVE)
+        // 4. تسجيل الحضور لطالب
         function toggleAttendance(studentId, checked) {
             const cls = getActiveClass();
             const student = cls.students.find(s => s.id === studentId);
             if (!student) return;
 
-            refreshRecordedAbsences();
             if (!student.attendance) student.attendance = {};
             student.attendance[appState.selectedDate] = checked;
+            syncStudentAttendanceToSupabase(student);
             persistState();
             renderStudentsTable();
         }
@@ -1435,7 +1328,6 @@ async function handleEditClass(e) {
             const cls = getActiveClass();
             if (!cls || cls.students.length === 0) return;
 
-            refreshRecordedAbsences();
             const dateKey = appState.selectedDate;
             const allChecked = cls.students.every(st => st.attendance && st.attendance[dateKey] === true);
             const targetState = !allChecked;
@@ -1450,26 +1342,18 @@ async function handleEditClass(e) {
             showToast(targetState ? 'تم تحضير جميع طلاب الصف' : 'تم إلغاء تحديد الكل');
         }
 
-        // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر (تُقفل بعد الدفع ولا يمكن إلغاؤها)
+        // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر
       async function toggleMonthlyFee(studentId, checked) {
             const cls = getActiveClass();
             const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             if (!student.feesPaid) student.feesPaid = {};
-            if (student.feesPaid[appState.selectedMonth]) {
-                showToast('رسوم هذا الشهر مدفوعة بالفعل ولا يمكن إلغاؤها');
-                renderStudentsTable();
-                return;
-            }
-            if (!checked) return;
-
-            student.feesPaid[appState.selectedMonth] = true;
+            student.feesPaid[appState.selectedMonth] = checked;
             persistState();
-            renderStudentsTable();
 
             const autoWhatsApp = document.getElementById('toggle-whatsapp-auto')?.checked;
-            if (autoWhatsApp) {
+            if (checked && autoWhatsApp) {
                 triggerWhatsAppNotification(student, cls);
             }
 
@@ -1546,7 +1430,6 @@ async function handleAddStudent(e) {
         phone,
         examScore: '',
         feesPaid: {},
-        joinedDate: appState.selectedDate < getTodayStr() ? appState.selectedDate : getTodayStr(),
         attendance: { [appState.selectedDate]: true }
     };
 
@@ -1662,71 +1545,13 @@ async function handleAddStudent(e) {
         }
 
 
-        // 9. زر تأكيد وحفظ التعديلات SAVE (يرفع سجلات الحضور للسحابة في أي وقت)
-        async function saveAllChanges() {
+        // 9. زر تأكيد وحفظ التعديلات SAVE
+        function saveAllChanges() {
             persistState();
             if (appState.isOffline) {
                 showToast('تم حفظ التعديلات محلياً على الهاتف (سيتم الرفع عند توفر النت)');
-                return;
-            }
-            if (!supabaseClient || !appState.teacher || !appState.teacher.id) {
-                showToast('تم الحفظ محلياً (سجّل الدخول لرفع البيانات للسحابة)');
-                return;
-            }
-            const ok = await uploadAttendanceToCloud();
-            if (ok) {
-                appState.pendingCloudUpload = false;
-                persistState();
-                showToast('تم تأكيد الحفظ ومزامنة البيانات مع السحابة بنجاح ✓');
             } else {
-                showToast('تم الحفظ محلياً وتعذّر رفع بعض السجلات، سيتم المحاولة لاحقاً');
-            }
-        }
-
-        // 10. حذف طالب أو صف
-        async function deleteStudent(studentId) {
-            const cls = getActiveClass();
-            if (!cls) return;
-            const student = cls.students.find(s => String(s.id) === String(studentId));
-            if (!student) return;
-            if (!confirm(`هل أنت متأكد من حذف الطالب "${student.name}"؟`)) return;
-
-            cls.students = cls.students.filter(s => String(s.id) !== String(studentId));
-            if (appState.focusedStudentId === student.id) appState.focusedStudentId = null;
-            persistState();
-            renderStudentsTable();
-            showToast(`تم حذف الطالب "${student.name}"`);
-
-            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
-                const { error } = await supabaseClient.from('students').delete().eq('id', student.id);
-                if (error) console.warn('Delete student warning:', error.message);
-            }
-        }
-
-        function deleteClassFromModal() {
-            const classId = document.getElementById('edit-class-id').value;
-            deleteClass(classId);
-        }
-
-        async function deleteClass(classId) {
-            const cls = appState.classes.find(c => String(c.id) === String(classId));
-            if (!cls) return;
-            if (!confirm(`هل أنت متأكد من حذف الصف "${cls.name}" وجميع طلابه؟ لا يمكن التراجع.`)) return;
-
-            appState.classes = appState.classes.filter(c => String(c.id) !== String(classId));
-            if (String(appState.activeClassId) === String(classId)) {
-                appState.activeClassId = null;
-                appState.focusedStudentId = null;
-            }
-            persistState();
-            closeModal('modal-edit-class');
-            renderClassesList();
-            showToast(`تم حذف الصف "${cls.name}"`);
-
-            if (supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
-                await supabaseClient.from('students').delete().eq('class_id', cls.id);
-                const { error } = await supabaseClient.from('classes').delete().eq('id', cls.id);
-                if (error) console.warn('Delete class warning:', error.message);
+                showToast('تم تأكيد الحفظ ومزامنة البيانات مع السحابة بنجاح ✓');
             }
         }
 
@@ -1804,13 +1629,6 @@ async function handleAddStudent(e) {
         // تهيئة التطبيق عند التحميل والاستماع لتغيرات جلسة Supabase
         window.onload = async function() {
             loadState();
-
-            // تسجيل غياب الأيام المنتهية ورفع الحضور للسحابة عند عبور اليوم
-            runEndOfDayProcess();
-            setInterval(runEndOfDayProcess, 60000);
-            document.addEventListener('visibilitychange', () => {
-                if (!document.hidden) runEndOfDayProcess();
-            });
 
             if (supabaseClient) {
                 supabaseClient.auth.onAuthStateChange((event, session) => {
