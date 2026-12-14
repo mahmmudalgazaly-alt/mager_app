@@ -1269,19 +1269,9 @@ async function handleEditClass(e) {
                     </td>
 
                     <!-- الحضور اليومي (Checkbox مربوط بالتقويم) -->
-                    <td class="py-3 px-3 text-center col-fees">
-    <div class="inline-flex items-center justify-center gap-1.5">
-        <input
-            type="checkbox"
-            ${isFeePaid ? 'checked disabled' : ''}
-            onchange="toggleMonthlyFee('${student.id}', this.checked)"
-            class="custom-checkbox fee-check ${isFeePaid ? 'opacity-70 cursor-not-allowed' : ''}"
-            title="${isFeePaid ? 'تم دفع الرسوم وقفلها' : 'تسجيل دفع الرسوم'}"
-        >
-        ${isFeePaid ? '<i class="fa-solid fa-lock text-emerald-700 text-xs"></i>' : ''}
-    </div>
-</td>
-
+                    <td class="py-3 px-3 text-center col-attendance">
+                        <input type="checkbox" ${isPresent ? 'checked' : ''} onchange="toggleAttendance('${student.id}', this.checked)" class="custom-checkbox" title="تسجيل حضور اليوم">
+                    </td>
                     <!-- رسوم الشهر (Checkbox مربوط بالشهر) -->
                     <td class="py-3 px-3 text-center col-fees">
                         <input type="checkbox" ${isFeePaid ? 'checked' : ''} onchange="toggleMonthlyFee('${student.id}', this.checked)" class="custom-checkbox fee-check" title="دفع رسوم الشهر">
