@@ -1240,50 +1240,46 @@ async function handleEditClass(e) {
             applyColumnVisibility();
         }
 
-        async function fetchStudentsFromSupabase() {
-            if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
-            if (appState.isOffline) return;
+   async function fetchStudentsFromSupabase(teacherId) {
+    if (!supabaseClient || !teacherId) return;
 
-            const cls = getActiveClass();
-            if (!cls) return;
+    const { data, error } = await supabaseClient
+        .from('students')
+        .select('id, teacher_id, class_id, name, parent_phone, exam_score, attendance, fees_paid')
+        .eq('teacher_id', teacherId);
 
-            try {
-                const { data, error } = await supabaseClient
-                    .from('students')
-                    .select('id, teacher_id, name, parent_phone, exam_score')
-                    .eq('teacher_id', appState.teacher.id);
+    if (error) {
+        console.warn('Fetch students warning:', error.message);
+        return;
+    }
 
-                if (error) {
-                    console.warn('Fetch students warning:', error.message);
-                    return;
-                }
+    if (!Array.isArray(data)) return;
 
-                if (Array.isArray(data) && data.length > 0) {
-                    const localById = new Map(cls.students.map(s => [String(s.id), s]));
-                    const localByName = new Map(cls.students.map(s => [s.name.trim(), s]));
+    // تفريغ قوائم الطلاب الحالية قبل إعادة التوزيع لتفادي التكرار
+    appState.classes.forEach(c => {
+        c.students = [];
+    });
 
-                    cls.students = data.map(row => {
-                        const match = localById.get(String(row.id)) || localByName.get((row.name || '').trim());
-                        return {
-                            id: row.id,
-                            name: row.name,
-                            phone: row.parent_phone || (match ? match.phone : ''),
-                            examScore: row.exam_score !== null && row.exam_score !== undefined
-                                ? String(row.exam_score)
-                                : (match ? match.examScore : ''),
-                            feesPaid: match ? (match.feesPaid || {}) : {},
-                            attendance: match ? (match.attendance || {}) : {}
-                        };
-                    });
+    data.forEach(row => {
+        const targetClass = appState.classes.find(
+            c => String(c.id) === String(row.class_id)
+        );
+        if (!targetClass) return;
 
-                    persistState();
-                    renderStudentsTable();
-                }
-            } catch (err) {
-                console.warn('Fetch students error:', err);
-            }
-        }
+        targetClass.students.push({
+            id: row.id,
+            classId: row.class_id,
+            name: row.name || '',
+            phone: row.parent_phone || '',
+            examScore: row.exam_score ?? '',
+            attendance: row.attendance || {},
+            feesPaid: row.fees_paid || {}
+        });
+    });
 
+    persistState();
+    renderStudentsTable();
+}
         // ==================== التفاعلات داخل الجدول ====================
         // 1. خاصية التركيز على الطالب
         function toggleFocusStudent(studentId) {
@@ -1415,57 +1411,60 @@ async function handleEditClass(e) {
         if (nameInput) nameInput.focus();
     }
 }
-        async function handleAddStudent(e) {
-            e.preventDefault();
-            const name = document.getElementById('new-student-name').value.trim();
-            const phone = document.getElementById('new-student-phone').value.trim();
-            const cls = getActiveClass();
-            if (!name || !cls) return;
+async function handleAddStudent(e) {
+    e.preventDefault();
+    const name = document.getElementById('new-student-name').value.trim();
+    const phone = document.getElementById('new-student-phone').value.trim();
+    const cls = getActiveClass();
+    if (!name || !cls) return;
 
-            const tempId = 'st_' + Date.now();
-            const newStudent = {
-                id: tempId,
-                name,
-                phone,
-                examScore: '',
-                feesPaid: {},
-                attendance: { [appState.selectedDate]: true }
-            };
+    const tempId = 'st_' + Date.now();
+    const newStudent = {
+        id: tempId,
+        classId: cls.id,
+        name,
+        phone,
+        examScore: '',
+        feesPaid: {},
+        attendance: { [appState.selectedDate]: true }
+    };
 
-            cls.students.push(newStudent);
-            persistState();
-            closeModal('modal-add-student');
-            renderStudentsTable();
-            showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+    cls.students.push(newStudent);
+    persistState();
+    closeModal('modal-add-student');
+    renderStudentsTable();
+    showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
 
-            if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
-                const { data, error } = await supabaseClient
-                    .from('students')
-                    .insert([{
-                        teacher_id: appState.teacher.id,
-                        name: name,
-                        parent_phone: phone || null,
-                        exam_score: null
-                    }])
-                    .select('id, teacher_id, name, parent_phone, exam_score')
-                    .maybeSingle();
+    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+        const { data, error } = await supabaseClient
+            .from('students')
+            .insert([{
+                teacher_id: appState.teacher.id,
+                class_id: cls.id,
+                name: name,
+                parent_phone: phone || null,
+                exam_score: null
+            }])
+            .select('id, teacher_id, class_id, name, parent_phone, exam_score')
+            .maybeSingle();
 
-                if (error) {
-                    console.warn('Insert student warning:', error.message);
-                    showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
-                    return;
-                }
+        if (error) {
+            console.warn('Insert student warning:', error.message);
+            showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+            return;
+        }
 
-                if (data && data.id) {
-                    const target = cls.students.find(s => s.id === tempId);
-                    if (target) {
-                        target.id = data.id;
-                        persistState();
-                        renderStudentsTable();
-                    }
-                }
+        if (data && data.id) {
+            const target = cls.students.find(s => s.id === tempId);
+            if (target) {
+                target.id = data.id;
+                target.classId = data.class_id || cls.id;
+                persistState();
+                renderStudentsTable();
             }
         }
+    }
+}
         // تعديل اسم الطالب ورقم ولي الأمر مع إعادة الترتيب الأبجدي والأكواد
         function openEditStudentModal(studentId) {
             const cls = getActiveClass();
