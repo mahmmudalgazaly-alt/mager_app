@@ -472,9 +472,59 @@
                     <input type="text" id="new-class-name" required placeholder="مثال: الثالث الإعدادي بنات" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
                 </div>
                 <div>
+    <label class="block text-xs font-bold text-slate-700 mb-2">
+        أيام انعقاد الحصة
+    </label>
+
+    <p class="text-xs text-slate-500 mb-2">
+        اختر الأيام التي ينعقد فيها هذا الصف أسبوعياً
+    </p>
+
+    <div id="edit-class-days"
+         class="grid grid-cols-4 gap-2">
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="0" class="schedule-day">
+            الأحد
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="1" class="schedule-day">
+            الاثنين
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="2" class="schedule-day">
+            الثلاثاء
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="3" class="schedule-day">
+            الأربعاء
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="4" class="schedule-day">
+            الخميس
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="5" class="schedule-day">
+            الجمعة
+        </label>
+
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-blue-50 text-xs">
+            <input type="checkbox" value="6" class="schedule-day">
+            السبت
+        </label>
+
+    </div>
+</div>
+                <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1">موعد الحصة (الساعة)</label>
                     <input type="text" id="new-class-time" required placeholder="مثال: 4:30" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 outline-none text-sm font-medium">
                 </div>
+                
                 <div class="flex gap-2 pt-2">
                     <button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl text-sm transition">حفظ الصف</button>
                     <button type="button" onclick="closeModal('modal-add-class')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">إلغاء</button>
@@ -902,76 +952,51 @@
 
         // ==================== شاشة الصفوف الدراسية ====================
 // ==================== شاشة الصفوف الدراسية ====================
+
 async function fetchClassesFromSupabase() {
-    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+    if (!supabaseClient || !appState.teacher?.id) return;
     if (appState.isOffline) return;
 
     try {
         const { data, error } = await supabaseClient
             .from('classes')
-            .select('id, teacher_id, name, schedule_time, created_at')
+            .select(`
+                id,
+                teacher_id,
+                name,
+                schedule_time,
+                schedule_days,
+                schedule_start_date,
+                created_at
+            `)
             .eq('teacher_id', appState.teacher.id)
             .order('created_at', { ascending: true });
 
-        if (error) {
-            console.warn('Fetch classes warning:', error.message);
-            return;
-        }
+        if (error) throw error;
 
-        if (Array.isArray(data) && data.length > 0) {
-            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
+        const localById = new Map(
+            (appState.classes || []).map(c => [String(c.id), c])
+        );
 
-            appState.classes = data.map(row => {
-                const existingLocal = localById.get(String(row.id));
-                return {
-                    id: row.id,
-                    name: row.name,
-                    time: row.schedule_time || '',
-                    students: existingLocal ? existingLocal.students : []
-                };
-            });
+        appState.classes = (data || []).map(row => {
+            const existingLocal = localById.get(String(row.id));
 
-            persistState();
-            renderClassesList();
-        }
+            return {
+                id: row.id,
+                name: row.name,
+                time: row.schedule_time || '',
+                scheduleDays: row.schedule_days || [],
+                scheduleStartDate: row.schedule_start_date,
+                students: existingLocal ? existingLocal.students : []
+            };
+        });
+
+        persistState();
+        renderClassesList();
+
     } catch (err) {
-        console.warn('Fetch classes error:', err);
-    }
-}
-async function fetchClassesFromSupabase() {
-    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
-    if (appState.isOffline) return;
-
-    try {
-        const { data, error } = await supabaseClient
-            .from('classes')
-            .select('id, teacher_id, name, schedule_time, created_at')
-            .eq('teacher_id', appState.teacher.id)
-            .order('created_at', { ascending: true });
-
-        if (error) {
-            console.warn('Fetch classes warning:', error.message);
-            return;
-        }
-
-        if (Array.isArray(data) && data.length > 0) {
-            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
-
-            appState.classes = data.map(row => {
-                const existingLocal = localById.get(String(row.id));
-                return {
-                    id: row.id,
-                    name: row.name,
-                    time: row.schedule_time || '',
-                    students: existingLocal ? existingLocal.students : []
-                };
-            });
-
-            persistState();
-            renderClassesList();
-        }
-    } catch (err) {
-        console.warn('Fetch classes error:', err);
+        console.error('Fetch classes error:', err);
+        showToast('تعذر تحميل الصفوف: ' + err.message);
     }
 }
 function renderClassesList() {
@@ -1008,108 +1033,184 @@ function renderClassesList() {
         container.appendChild(row);
     });
 }
+function getSelectedScheduleDays(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return [];
 
+    return Array.from(
+        container.querySelectorAll('input[type="checkbox"]:checked')
+    )
+    .map(input => Number(input.value))
+    .sort((a, b) => a - b);
+}
+
+function setSelectedScheduleDays(containerId, days) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const selected = (days || []).map(Number);
+
+    container.querySelectorAll('input[type="checkbox"]').forEach(input => {
+        input.checked = selected.includes(Number(input.value));
+    });
+}
+        
 function openAddClassModal() {
     document.getElementById('new-class-name').value = '';
     document.getElementById('new-class-time').value = '';
-    document.getElementById('modal-add-class').classList.remove('hidden');
-}
 
+    setSelectedScheduleDays('new-class-days', []);
+
+    document.getElementById('modal-add-class')
+        .classList.remove('hidden');
+}
 async function handleAddClass(e) {
     e.preventDefault();
+
     const name = document.getElementById('new-class-name').value.trim();
     const time = document.getElementById('new-class-time').value.trim();
+
+    const scheduleDays = getSelectedScheduleDays('new-class-days');
+
     if (!name || !time) return;
 
+    if (scheduleDays.length === 0) {
+        showToast('اختر يوم حصة واحداً على الأقل');
+        return;
+    }
+
     const tempId = 'cls_' + Date.now();
+
     const newClass = {
         id: tempId,
         name,
         time,
+        scheduleDays,
         students: []
     };
 
     appState.classes.push(newClass);
+
     persistState();
     closeModal('modal-add-class');
     renderClassesList();
-    showToast(`تمت إضافة صف "${name}" بنجاح`);
 
-    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+    if (
+        supabaseClient &&
+        !appState.isOffline &&
+        appState.teacher?.id
+    ) {
         const { data, error } = await supabaseClient
             .from('classes')
             .insert([{
                 teacher_id: appState.teacher.id,
-                name: name,
-                schedule_time: time
+                name,
+                schedule_time: time,
+                schedule_days: scheduleDays
             }])
-            .select('id, teacher_id, name, schedule_time')
+            .select('id, teacher_id, name, schedule_time, schedule_days, schedule_start_date')
             .maybeSingle();
 
         if (error) {
-            console.warn('Insert class warning:', error.message);
-            showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+            console.error('Insert class error:', error);
+            showToast('تعذر حفظ الصف على السحابة');
             return;
         }
 
-        if (data && data.id) {
+        if (data) {
             const target = appState.classes.find(c => c.id === tempId);
+
             if (target) {
                 target.id = data.id;
-                if (appState.activeClassId === tempId) {
-                    appState.activeClassId = data.id;
-                }
-                persistState();
-                renderClassesList();
+                target.scheduleDays = data.schedule_days || [];
+                target.scheduleStartDate = data.schedule_start_date;
             }
         }
     }
-}
 
+    persistState();
+    renderClassesList();
+    showToast(`تمت إضافة صف "${name}" بنجاح`);
+}
 function openEditClassModal(classId) {
-    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    const cls = appState.classes.find(
+        c => String(c.id) === String(classId)
+    );
+
     if (!cls) return;
+
     document.getElementById('edit-class-id').value = cls.id;
     document.getElementById('edit-class-name').value = cls.name;
     document.getElementById('edit-class-time').value = cls.time;
-    document.getElementById('modal-edit-class').classList.remove('hidden');
+
+    setSelectedScheduleDays(
+        'edit-class-days',
+        cls.scheduleDays || []
+    );
+
+    document.getElementById('modal-edit-class')
+        .classList.remove('hidden');
 }
 
 async function handleEditClass(e) {
     e.preventDefault();
+
     const classId = document.getElementById('edit-class-id').value;
     const name = document.getElementById('edit-class-name').value.trim();
     const time = document.getElementById('edit-class-time').value.trim();
+
+    const scheduleDays = getSelectedScheduleDays('edit-class-days');
+
     if (!name || !time) return;
 
-    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    if (!scheduleDays.length) {
+        showToast('يجب تحديد يوم حصة واحد على الأقل');
+        return;
+    }
+
+    const cls = appState.classes.find(
+        c => String(c.id) === String(classId)
+    );
+
     if (!cls) return;
+
+    if (
+        supabaseClient &&
+        !appState.isOffline &&
+        !String(cls.id).startsWith('cls_')
+    ) {
+        const { error } = await supabaseClient
+            .from('classes')
+            .update({
+                name,
+                schedule_time: time,
+                schedule_days: scheduleDays
+            })
+            .eq('id', cls.id)
+            .eq('teacher_id', appState.teacher.id);
+
+        if (error) {
+            console.error('Update class error:', error);
+            showToast('تعذر حفظ أيام الحصص');
+            return;
+        }
+    }
 
     cls.name = name;
     cls.time = time;
+    cls.scheduleDays = scheduleDays;
+
     persistState();
+
     closeModal('modal-edit-class');
     renderClassesList();
 
     if (String(appState.activeClassId) === String(classId)) {
-        document.getElementById('current-class-title').textContent = cls.name;
-        document.getElementById('current-class-time').textContent = cls.time;
+        document.getElementById('current-class-title').textContent = name;
+        document.getElementById('current-class-time').textContent = time;
     }
-    showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
 
-    if (supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
-        const { error } = await supabaseClient
-            .from('classes')
-            .update({
-                name: name,
-                schedule_time: time
-            })
-            .eq('id', cls.id);
-
-        if (error) {
-            console.warn('Update class warning:', error.message);
-        }
-    }
+    showToast('تم تحديث الصف وأيام الحصص بنجاح');
 }
         async function deleteClass(classId) {
     const cls = appState.classes.find(
@@ -1196,9 +1297,19 @@ async function handleEditClass(e) {
 
         // حساب إجمالي مرات الغياب من السجل التاريخي
         function calculateTotalAbsences(student) {
-            if (!student.attendance) return 0;
-            return Object.values(student.attendance).filter(status => status === false).length;
-        }
+    if (
+        student.absenceCount !== undefined &&
+        student.absenceCount !== null
+    ) {
+        return Math.max(0, Number(student.absenceCount) || 0);
+    }
+
+    // التوافق مع البيانات القديمة أو الطلاب المحليين
+    if (!student.attendance) return 0;
+
+    return Object.values(student.attendance)
+        .filter(status => status === false).length;
+}
 
         function renderStudentsTable() {
             const cls = getActiveClass();
@@ -1328,7 +1439,7 @@ async function handleEditClass(e) {
 
     const { data, error } = await supabaseClient
         .from('students')
-        .select('id, teacher_id, class_id, name, parent_phone, exam_score, attendance, fees_paid')
+        .select('id, teacher_id, class_id, name, parent_phone, exam_score, attendance, fees_paid, absence_count')
         .eq('teacher_id', teacherId);
 
     if (error) {
@@ -1350,6 +1461,7 @@ async function handleEditClass(e) {
         if (!targetClass) return;
 
         targetClass.students.push({
+            absenceCount: Number(row.absence_count ?? 0)
             id: row.id,
             classId: row.class_id,
             name: row.name || '',
@@ -1698,20 +1810,44 @@ async function handleAddStudent(e) {
     showToast(`تم حذف الطالب "${student.name}" بنجاح`);
 }
         async function syncStudentAttendanceToSupabase(student) {
-            if (!supabaseClient || appState.isOffline) return;
-            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+    if (!supabaseClient || appState.isOffline) return false;
 
-            const { error } = await supabaseClient
-                .from('students')
-                .update({ attendance: student.attendance || {} })
-                .eq('id', student.id);
+    if (
+        !student ||
+        !student.id ||
+        String(student.id).startsWith('st_') ||
+        !appState.teacher.id
+    ) {
+        return false;
+    }
 
-            if (error) {
-                console.warn('Attendance sync warning:', error.message);
-                showToast('تم حفظ الحضور محلياً وسيتم المزامنة لاحقاً');
-            }
-        }
+    const cls = getActiveClass();
+    const classId = student.classId || cls?.id;
 
+    const { data, error } = await supabaseClient
+        .from('students')
+        .update({
+            attendance: student.attendance || {}
+        })
+        .eq('id', student.id)
+        .eq('teacher_id', appState.teacher.id)
+        .eq('class_id', classId)
+        .select('absence_count')
+        .maybeSingle();
+
+    if (error || !data) {
+        console.error('Attendance sync error:', error);
+        showToast('تعذر حفظ الحضور على السحابة');
+        return false;
+    }
+
+    student.absenceCount = Number(data.absence_count ?? 0);
+
+    persistState();
+    renderStudentsTable();
+
+    return true;
+}
         async function syncStudentFeesToSupabase(student) {
     if (
         !supabaseClient ||
