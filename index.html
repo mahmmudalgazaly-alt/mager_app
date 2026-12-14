@@ -710,7 +710,8 @@
                 const payload = {
     full_name: name,
     phone: phone || null,
-    email: email || null
+    email: email || null,
+    auth_user_id: authUserId || null
 };
 
                 // نحاول التحديث بالبريد الإلكتروني أولاً ثم الإدراج إذا لم يكن موجوداً
@@ -724,6 +725,7 @@
                     if (!selectErr && existing) {
                         const updateObj = { full_name: name };
                         if (phone) updateObj.phone = phone;
+                        if (authUserId) updateObj.auth_user_id = authUserId;
                         const { error: updErr } = await supabaseClient
                             .from('teachers')
                             .update(updateObj)
@@ -1119,7 +1121,7 @@ async function handleEditClass(e) {
 
             navigateTo('screen-students');
             renderStudentsTable();
-            fetchStudentsFromSupabase();
+            fetchStudentsFromSupabase(appState.teacher.id);
         }
 
         function getActiveClass() {
