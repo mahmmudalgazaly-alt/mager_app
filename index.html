@@ -12,6 +12,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome للأيقونات -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- مكتبة Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     
     <script>
         tailwind.config = {
@@ -147,7 +149,7 @@
             </div>
 
             <!-- زر التسجيل بجوجل -->
-            <button onclick="handleGoogleLogin()" class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 hover:bg-blue-50/40 flex items-center justify-center gap-3 font-bold text-slate-700 transition-all mb-5 active:scale-98">
+            <button type="button" onclick="handleGoogleLogin()" class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 hover:bg-blue-50/40 flex items-center justify-center gap-3 font-bold text-slate-700 transition-all mb-5 active:scale-98">
                 <svg class="w-5 h-5" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
@@ -156,6 +158,8 @@
                 </svg>
                 <span>المتابعة باستخدام حساب Google</span>
             </button>
+
+            <p id="google-auth-status" class="hidden text-xs text-center font-bold text-brand-700 bg-blue-50 border border-blue-100 rounded-xl py-2 px-3 mb-4"></p>
 
             <div class="relative flex py-2 items-center mb-5">
                 <div class="flex-grow border-t border-slate-200"></div>
@@ -213,7 +217,7 @@
                         <i class="fa-solid fa-wifi" id="offline-icon"></i>
                         <span class="hidden sm:inline" id="offline-label">أونلاين</span>
                     </button>
-                    <button onclick="navigateTo('screen-login')" title="تسجيل الخروج" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
+                    <button onclick="handleLogout()" title="تسجيل الخروج" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
                         <i class="fa-solid fa-right-from-bracket"></i>
                     </button>
                 </div>
@@ -613,6 +617,13 @@
     </div>
 
     <script>
+        // ==================== إعدادات Supabase ====================
+        const SUPABASE_URL = 'https://naurwuakamfnzcmbfmkq.supabase.co';
+        const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_AV371X_UJpA3XYVKFPnljQ_xkPHMfcz';
+        const supabaseClient = window.supabase
+            ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+            : null;
+
         // ==================== إدارة الحالة والبيانات الافتراضية ====================
         const STORAGE_KEY = 'mg_teacher_app_v1';
         
@@ -621,7 +632,7 @@
         const currentMonthStr = todayStr.slice(0, 7);
 
         let appState = {
-            teacher: { name: 'أ. محمود الغزالي', phone: '01000000000' },
+            teacher: { id: null, email: '', name: 'أ. محمود الغزالي', phone: '' },
             isOffline: false,
             activeClassId: null,
             selectedDate: todayStr,
@@ -659,7 +670,19 @@
             ]
         };
 
-        // تحميل البيانات المحفوظة محلياً (لمحاكاة التخزين على الهاتف أوفلاين)
+        function setAuthStatus(message, isError = false) {
+            const box = document.getElementById('google-auth-status');
+            if (!box) return;
+            box.textContent = message;
+            box.classList.remove('hidden', 'text-brand-700', 'bg-blue-50', 'border-blue-100', 'text-rose-700', 'bg-rose-50', 'border-rose-100');
+            if (isError) {
+                box.classList.add('text-rose-700', 'bg-rose-50', 'border-rose-100');
+            } else {
+                box.classList.add('text-brand-700', 'bg-blue-50', 'border-blue-100');
+            }
+        }
+
+        // تحميل البيانات المحفوظة محلياً
         function loadState() {
             try {
                 const saved = localStorage.getItem(STORAGE_KEY);
@@ -683,6 +706,97 @@
             }
         }
 
+        // حفظ أو تحديث سجل المدرس في جدول teachers بـ Supabase
+        async function upsertTeacherToSupabase({ name, phone, email, authUserId }) {
+            if (!supabaseClient) return;
+            try {
+                const payload = {
+    full_name: name,
+    phone: phone || null,
+    email: email || null
+};
+
+                // نحاول التحديث بالبريد الإلكتروني أولاً ثم الإدراج إذا لم يكن موجوداً
+                if (email) {
+                    const { data: existing, error: selectErr } = await supabaseClient
+                        .from('teachers')
+                        .select('*')
+                        .eq('email', email)
+                        .maybeSingle();
+
+                    if (!selectErr && existing) {
+                        const updateObj = { full_name: name };
+                        if (phone) updateObj.phone = phone;
+                        const { error: updErr } = await supabaseClient
+                            .from('teachers')
+                            .update(updateObj)
+                            .eq('id', existing.id);
+                        if (updErr) console.warn('Update teacher warning:', updErr.message);
+                        appState.teacher.id = existing.id;
+                        persistState();
+                        return existing;
+                    }
+                }
+
+                const { data: inserted, error: insertErr } = await supabaseClient
+                    .from('teachers')
+                    .insert([payload])
+                    .select()
+                    .maybeSingle();
+
+                if (insertErr) {
+                    console.warn('Insert teacher warning:', insertErr.message);
+                } else if (inserted) {
+                    appState.teacher.id = inserted.id;
+                    persistState();
+                }
+                return inserted;
+            } catch (err) {
+                console.warn('Supabase teacher sync error:', err);
+            }
+        }
+
+        // فحص جلسة Google عند العودة من OAuth
+        async function handleAuthenticatedGoogleUser(user) {
+            if (!user) return;
+            const email = user.email || '';
+            const googleFullName = (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || '';
+
+            appState.teacher.email = email;
+            if (googleFullName && !document.getElementById('teacher-name-input').value) {
+                document.getElementById('teacher-name-input').value = googleFullName;
+            }
+
+            if (supabaseClient && email) {
+                const { data: existingTeacher, error } = await supabaseClient
+                    .from('teachers')
+                    .select('*')
+                    .eq('email', email)
+                    .maybeSingle();
+
+                if (!error && existingTeacher) {
+                    appState.teacher = {
+                        id: existingTeacher.id,
+                        email: existingTeacher.email || email,
+                        name: existingTeacher.full_name || googleFullName || 'أ. معلم',
+                        phone: existingTeacher.phone || ''
+                    };
+                    persistState();
+                    showToast(`أهلاً بك يا ${appState.teacher.name}`);
+                    navigateTo('screen-classes');
+                    return;
+                }
+            }
+
+            // إذا كان المدرس جديداً ولا يوجد له سجل بعد: نظهر شاشة إكمال الاسم والرقم
+            if (googleFullName) {
+                appState.teacher.name = googleFullName;
+            }
+            persistState();
+            navigateTo('screen-login');
+            setAuthStatus(`تم تأكيد حساب Google (${email}). أكمل اسمك ورقم هاتفك ثم اضغط "دخول إلى لوحة الصفوف".`);
+        }
+
         // ==================== التنقل بين الشاشات ====================
         function navigateTo(screenId) {
             ['screen-splash', 'screen-login', 'screen-classes', 'screen-students'].forEach(id => {
@@ -690,30 +804,81 @@
             });
             document.getElementById(screenId).classList.remove('hidden');
 
+            if (screenId === 'screen-login') {
+                if (appState.teacher.name && appState.teacher.name !== 'أ. محمود الغزالي') {
+                    document.getElementById('teacher-name-input').value = appState.teacher.name;
+                }
+                if (appState.teacher.phone) {
+                    document.getElementById('teacher-phone-input').value = appState.teacher.phone;
+                }
+            }
+
             if (screenId === 'screen-classes') {
                 document.getElementById('header-teacher-name').textContent = `أهلاً بك، ${appState.teacher.name}`;
                 renderClassesList();
+                fetchClassesFromSupabase();
             }
         }
 
-        // تسجيل الدخول
-        function handleGoogleLogin() {
-            appState.teacher = { name: 'أ. محمود الغزالي (Google)', phone: '01000000000' };
-            persistState();
-            showToast('تم تسجيل الدخول وحفظ بياناتك في قاعدة البيانات');
-            navigateTo('screen-classes');
+        // تسجيل الدخول عبر Google OAuth في Supabase
+        async function handleGoogleLogin() {
+            if (!supabaseClient) {
+                setAuthStatus('تعذر تحميل مكتبة Supabase. تأكد من الاتصال بالإنترنت.', true);
+                return;
+            }
+
+            setAuthStatus('جاري التحويل إلى صفحة تسجيل الدخول بحساب Google...');
+            const redirectUrl = window.location.origin + window.location.pathname;
+
+            const { error } = await supabaseClient.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: redirectUrl
+                }
+            });
+
+            if (error) {
+                setAuthStatus('فشل بدء تسجيل الدخول بجوجل: ' + error.message, true);
+            }
         }
 
-        function handleManualLogin(e) {
+        // تسجيل الدخول / حفظ بيانات المدرس اليدوية وحفظها في جدول teachers
+        async function handleManualLogin(e) {
             e.preventDefault();
             const name = document.getElementById('teacher-name-input').value.trim();
             const phone = document.getElementById('teacher-phone-input').value.trim();
-            if (name && phone) {
-                appState.teacher = { name, phone };
-                persistState();
-                showToast('تم تسجيل الدخول بنجاح');
-                navigateTo('screen-classes');
+            if (!name || !phone) return;
+
+            let email = appState.teacher.email || '';
+            let authUserId = null;
+
+            if (supabaseClient) {
+                const { data: sessionData } = await supabaseClient.auth.getSession();
+                if (sessionData && sessionData.session && sessionData.session.user) {
+                    email = sessionData.session.user.email || email;
+                    authUserId = sessionData.session.user.id;
+                }
             }
+
+            appState.teacher = {
+                ...appState.teacher,
+                name,
+                phone,
+                email
+            };
+            persistState();
+
+            await upsertTeacherToSupabase({ name, phone, email, authUserId });
+
+            showToast('تم حفظ بيانات المدرس بنجاح');
+            navigateTo('screen-classes');
+        }
+
+        async function handleLogout() {
+            if (supabaseClient) {
+                await supabaseClient.auth.signOut().catch(() => {});
+            }
+            navigateTo('screen-login');
         }
 
         // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
@@ -737,93 +902,212 @@
         }
 
         // ==================== شاشة الصفوف الدراسية ====================
-        function renderClassesList() {
-            const container = document.getElementById('classes-list-container');
-            container.innerHTML = '';
+// ==================== شاشة الصفوف الدراسية ====================
+async function fetchClassesFromSupabase() {
+    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+    if (appState.isOffline) return;
 
-            appState.classes.forEach(cls => {
-                const row = document.createElement('div');
-                row.className = 'grid grid-cols-12 items-center px-4 sm:px-6 py-4 hover:bg-blue-50/70 transition group';
-                row.innerHTML = `
-                    <div onclick="openClassStudents('${cls.id}')" class="col-span-6 flex items-center gap-3 cursor-pointer">
-                        <div class="w-9 h-9 rounded-xl bg-blue-100 text-brand-700 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center font-bold text-sm transition">
-                            <i class="fa-solid fa-users"></i>
-                        </div>
-                        <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
-                    </div>
-                    <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
-                        <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
-                    </div>
-                    <div class="col-span-3 text-center flex items-center justify-center gap-1.5 sm:gap-2">
-                        <span onclick="openClassStudents('${cls.id}')" class="text-xs sm:text-sm font-extrabold text-brand-700 bg-blue-50 px-2.5 py-1 rounded-lg cursor-pointer">${cls.students.length} طالب</span>
-                        <button type="button" onclick="event.stopPropagation(); openEditClassModal('${cls.id}')" title="تعديل الصف والموعد" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
-                            <i class="fa-solid fa-pen-to-square text-sm"></i>
-                        </button>
-                    </div>
-                `;
-                container.appendChild(row);
+    try {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .select('id, teacher_id, name, schedule_time, created_at')
+            .eq('teacher_id', appState.teacher.id)
+            .order('created_at', { ascending: true });
+
+        if (error) {
+            console.warn('Fetch classes warning:', error.message);
+            return;
+        }
+
+        if (Array.isArray(data) && data.length > 0) {
+            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
+
+            appState.classes = data.map(row => {
+                const existingLocal = localById.get(String(row.id));
+                return {
+                    id: row.id,
+                    name: row.name,
+                    time: row.schedule_time || '',
+                    students: existingLocal ? existingLocal.students : []
+                };
             });
-        }
 
-        function openAddClassModal() {
-            document.getElementById('new-class-name').value = '';
-            document.getElementById('new-class-time').value = '';
-            document.getElementById('modal-add-class').classList.remove('hidden');
-        }
-
-        function handleAddClass(e) {
-            e.preventDefault();
-            const name = document.getElementById('new-class-name').value.trim();
-            const time = document.getElementById('new-class-time').value.trim();
-            if (!name || !time) return;
-
-            const newClass = {
-                id: 'cls_' + Date.now(),
-                name,
-                time,
-                students: []
-            };
-            appState.classes.push(newClass);
             persistState();
-            closeModal('modal-add-class');
             renderClassesList();
-            showToast(`تمت إضافة صف "${name}" بنجاح`);
+        }
+    } catch (err) {
+        console.warn('Fetch classes error:', err);
+    }
+}
+async function fetchClassesFromSupabase() {
+    if (!supabaseClient || !appState.teacher || !appState.teacher.id) return;
+    if (appState.isOffline) return;
+
+    try {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .select('id, teacher_id, name, schedule_time, created_at')
+            .eq('teacher_id', appState.teacher.id)
+            .order('created_at', { ascending: true });
+
+        if (error) {
+            console.warn('Fetch classes warning:', error.message);
+            return;
         }
 
-        // تعديل صف دراسي قائم دون فقدان طلابه
-        function openEditClassModal(classId) {
-            const cls = appState.classes.find(c => c.id === classId);
-            if (!cls) return;
-            document.getElementById('edit-class-id').value = cls.id;
-            document.getElementById('edit-class-name').value = cls.name;
-            document.getElementById('edit-class-time').value = cls.time;
-            document.getElementById('modal-edit-class').classList.remove('hidden');
-        }
+        if (Array.isArray(data) && data.length > 0) {
+            const localById = new Map(appState.classes.map(c => [String(c.id), c]));
 
-        function handleEditClass(e) {
-            e.preventDefault();
-            const classId = document.getElementById('edit-class-id').value;
-            const name = document.getElementById('edit-class-name').value.trim();
-            const time = document.getElementById('edit-class-time').value.trim();
-            if (!name || !time) return;
+            appState.classes = data.map(row => {
+                const existingLocal = localById.get(String(row.id));
+                return {
+                    id: row.id,
+                    name: row.name,
+                    time: row.schedule_time || '',
+                    students: existingLocal ? existingLocal.students : []
+                };
+            });
 
-            const cls = appState.classes.find(c => c.id === classId);
-            if (!cls) return;
-
-            cls.name = name;
-            cls.time = time;
             persistState();
-            closeModal('modal-edit-class');
             renderClassesList();
-            if (appState.activeClassId === classId) {
-                document.getElementById('current-class-title').textContent = cls.name;
-                document.getElementById('current-class-time').textContent = cls.time;
+        }
+    } catch (err) {
+        console.warn('Fetch classes error:', err);
+    }
+}
+function renderClassesList() {
+    const container = document.getElementById('classes-list-container');
+    container.innerHTML = '';
+
+    appState.classes.forEach(cls => {
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 items-center px-4 sm:px-6 py-4 hover:bg-blue-50/70 transition group';
+        row.innerHTML = `
+            <div onclick="openClassStudents('${cls.id}')" class="col-span-6 flex items-center gap-3 cursor-pointer">
+                <div class="w-9 h-9 rounded-xl bg-blue-100 text-brand-700 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center font-bold text-sm transition">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+                <span class="font-extrabold text-slate-800 text-sm sm:text-base group-hover:text-brand-700 transition">${cls.name}</span>
+            </div>
+            <div onclick="openClassStudents('${cls.id}')" class="col-span-3 text-center cursor-pointer">
+                <span class="inline-block bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-1 rounded-lg">${cls.time}</span>
+            </div>
+            <div class="col-span-3 text-center flex items-center justify-center gap-1.5 sm:gap-2">
+                <span onclick="openClassStudents('${cls.id}')" class="text-xs sm:text-sm font-extrabold text-brand-700 bg-blue-50 px-2.5 py-1 rounded-lg cursor-pointer">${cls.students.length} طالب</span>
+                <button type="button" onclick="event.stopPropagation(); openEditClassModal('${cls.id}')" title="تعديل الصف والموعد" class="p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
+                    <i class="fa-solid fa-pen-to-square text-sm"></i>
+                </button>
+            </div>
+        `;
+        container.appendChild(row);
+    });
+}
+
+function openAddClassModal() {
+    document.getElementById('new-class-name').value = '';
+    document.getElementById('new-class-time').value = '';
+    document.getElementById('modal-add-class').classList.remove('hidden');
+}
+
+async function handleAddClass(e) {
+    e.preventDefault();
+    const name = document.getElementById('new-class-name').value.trim();
+    const time = document.getElementById('new-class-time').value.trim();
+    if (!name || !time) return;
+
+    const tempId = 'cls_' + Date.now();
+    const newClass = {
+        id: tempId,
+        name,
+        time,
+        students: []
+    };
+
+    appState.classes.push(newClass);
+    persistState();
+    closeModal('modal-add-class');
+    renderClassesList();
+    showToast(`تمت إضافة صف "${name}" بنجاح`);
+
+    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+        const { data, error } = await supabaseClient
+            .from('classes')
+            .insert([{
+                teacher_id: appState.teacher.id,
+                name: name,
+                schedule_time: time
+            }])
+            .select('id, teacher_id, name, schedule_time')
+            .maybeSingle();
+
+        if (error) {
+            console.warn('Insert class warning:', error.message);
+            showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+            return;
+        }
+
+        if (data && data.id) {
+            const target = appState.classes.find(c => c.id === tempId);
+            if (target) {
+                target.id = data.id;
+                if (appState.activeClassId === tempId) {
+                    appState.activeClassId = data.id;
+                }
+                persistState();
+                renderClassesList();
             }
-            showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
         }
+    }
+}
+
+function openEditClassModal(classId) {
+    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    if (!cls) return;
+    document.getElementById('edit-class-id').value = cls.id;
+    document.getElementById('edit-class-name').value = cls.name;
+    document.getElementById('edit-class-time').value = cls.time;
+    document.getElementById('modal-edit-class').classList.remove('hidden');
+}
+
+async function handleEditClass(e) {
+    e.preventDefault();
+    const classId = document.getElementById('edit-class-id').value;
+    const name = document.getElementById('edit-class-name').value.trim();
+    const time = document.getElementById('edit-class-time').value.trim();
+    if (!name || !time) return;
+
+    const cls = appState.classes.find(c => String(c.id) === String(classId));
+    if (!cls) return;
+
+    cls.name = name;
+    cls.time = time;
+    persistState();
+    closeModal('modal-edit-class');
+    renderClassesList();
+
+    if (String(appState.activeClassId) === String(classId)) {
+        document.getElementById('current-class-title').textContent = cls.name;
+        document.getElementById('current-class-time').textContent = cls.time;
+    }
+    showToast(`تم تحديث بيانات صف "${name}" بنجاح`);
+
+    if (supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
+        const { error } = await supabaseClient
+            .from('classes')
+            .update({
+                name: name,
+                schedule_time: time
+            })
+            .eq('id', cls.id);
+
+        if (error) {
+            console.warn('Update class warning:', error.message);
+        }
+    }
+}
 
         // ==================== شاشة جدول الطلاب وإدارة الصف ====================
-        function openClassStudents(classId) {
+      function openClassStudents(classId) {
             appState.activeClassId = classId;
             appState.focusedStudentId = null;
             
@@ -838,14 +1122,15 @@
 
             navigateTo('screen-students');
             renderStudentsTable();
+            fetchStudentsFromSupabase();
         }
 
         function getActiveClass() {
-            return appState.classes.find(c => c.id === appState.activeClassId);
+            return appState.classes.find(c => String(c.id) === String(appState.activeClassId));
         }
 
-        // حساب إجمالي مرات الغياب من السجل التاريخي
-        // (الغياب يُحسب للأيام المنتهية فقط، والرقم تراكمي: يزيد أو يثبت ولا ينقص أبداً)
+        // ==================== حساب الغياب (تراكمي: يزيد أو يثبت ولا ينقص أبداً) ====================
+        // الغياب يُحسب للأيام المنتهية فقط (قبل اليوم الحالي)، فتعليم اليوم الحالي لا يغيّر الرقم
         function getTodayStr() {
             return new Date().toISOString().split('T')[0];
         }
@@ -900,13 +1185,24 @@
             return true;
         }
 
+        // رفع سجلات الحضور كلها دفعة واحدة للسحابة (يرجع true لو نجح الكل)
         async function uploadAttendanceToCloud() {
-            if (typeof syncStudentAttendanceToSupabase !== 'function') return;
+            if (!supabaseClient || !appState.teacher || !appState.teacher.id) return false;
+            let allOk = true;
             for (const c of appState.classes || []) {
                 for (const s of c.students || []) {
-                    await syncStudentAttendanceToSupabase(s);
+                    if (!s.id || String(s.id).startsWith('st_')) continue;
+                    const { error } = await supabaseClient
+                        .from('students')
+                        .update({ attendance: s.attendance || {} })
+                        .eq('id', s.id);
+                    if (error) {
+                        console.warn('Attendance upload warning:', error.message);
+                        allOk = false;
+                    }
                 }
             }
+            return allOk;
         }
 
         let endOfDayRunning = false;
@@ -922,11 +1218,13 @@
                 if (appState.pendingCloudUpload) {
                     if (appState.isOffline) {
                         if (rolled) showToast('تم تسجيل غياب اليوم السابق، وسيتم رفع الحضور للسحابة عند توفر النت');
-                    } else {
-                        await uploadAttendanceToCloud();
-                        appState.pendingCloudUpload = false;
-                        persistState();
-                        showToast('تم رفع سجل الحضور للسحابة تلقائياً وتسجيل غياب من لم يحضر ✓');
+                    } else if (supabaseClient && appState.teacher && appState.teacher.id) {
+                        const ok = await uploadAttendanceToCloud();
+                        if (ok) {
+                            appState.pendingCloudUpload = false;
+                            persistState();
+                            showToast('تم رفع سجل الحضور للسحابة تلقائياً وتسجيل غياب من لم يحضر ✓');
+                        }
                     }
                 }
             } catch (e) {
@@ -1009,7 +1307,7 @@
                         <input type="checkbox" ${isPresent ? 'checked' : ''} onchange="toggleAttendance('${student.id}', this.checked)" class="custom-checkbox" title="تسجيل حضور اليوم">
                     </td>
 
-                    <!-- رسوم الشهر (Checkbox مربوط بالشهر) -->
+                    <!-- رسوم الشهر (Checkbox مربوط بالشهر - تُقفل بعد الدفع) -->
                     <td class="py-2.5 px-1.5 sm:px-3 text-center col-fees">
                         <input type="checkbox" ${isFeePaid ? 'checked disabled' : ''} onchange="toggleMonthlyFee('${student.id}', this.checked)" class="custom-checkbox fee-check" ${isFeePaid ? 'style="cursor:not-allowed;opacity:0.85"' : ''} title="${isFeePaid ? 'تم دفع رسوم الشهر (مقفول)' : 'دفع رسوم الشهر'}">
                     </td>
@@ -1031,7 +1329,7 @@
                         ${student.phone || '-'}
                     </td>
 
-                    <!-- زر تعديل بيانات الطالب ورقم ولي الأمر -->
+                    <!-- زر تعديل وحذف الطالب -->
                     <td class="py-2.5 px-1 sm:px-2 text-center col-edit-student">
                         <div class="inline-flex items-center gap-0.5 sm:gap-1">
                             <button type="button" onclick="openEditStudentModal('${student.id}')" title="تعديل اسم الطالب ورقم ولي الأمر" class="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-blue-100/70 transition">
@@ -1049,6 +1347,46 @@
             applyColumnVisibility();
         }
 
+   async function fetchStudentsFromSupabase(teacherId) {
+    if (!supabaseClient || !teacherId) return;
+
+    const { data, error } = await supabaseClient
+        .from('students')
+        .select('id, teacher_id, class_id, name, parent_phone, exam_score, attendance, fees_paid')
+        .eq('teacher_id', teacherId);
+
+    if (error) {
+        console.warn('Fetch students warning:', error.message);
+        return;
+    }
+
+    if (!Array.isArray(data)) return;
+
+    // تفريغ قوائم الطلاب الحالية قبل إعادة التوزيع لتفادي التكرار
+    appState.classes.forEach(c => {
+        c.students = [];
+    });
+
+    data.forEach(row => {
+        const targetClass = appState.classes.find(
+            c => String(c.id) === String(row.class_id)
+        );
+        if (!targetClass) return;
+
+        targetClass.students.push({
+            id: row.id,
+            classId: row.class_id,
+            name: row.name || '',
+            phone: row.parent_phone || '',
+            examScore: row.exam_score ?? '',
+            attendance: row.attendance || {},
+            feesPaid: row.fees_paid || {}
+        });
+    });
+
+    persistState();
+    renderStudentsTable();
+}
         // ==================== التفاعلات داخل الجدول ====================
         // 1. خاصية التركيز على الطالب
         function toggleFocusStudent(studentId) {
@@ -1079,7 +1417,7 @@
             showToast(`تم عرض رسوم شهر ${appState.selectedMonth}`);
         }
 
-        // 4. تسجيل الحضور لطالب
+        // 4. تسجيل الحضور لطالب (محلياً فقط - الرفع للسحابة مرة واحدة آخر اليوم أو بزر SAVE)
         function toggleAttendance(studentId, checked) {
             const cls = getActiveClass();
             const student = cls.students.find(s => s.id === studentId);
@@ -1112,10 +1450,10 @@
             showToast(targetState ? 'تم تحضير جميع طلاب الصف' : 'تم إلغاء تحديد الكل');
         }
 
-        // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر
-        function toggleMonthlyFee(studentId, checked) {
+        // 6. دفع رسوم الشهر + إشعار الواتساب التلقائي لولي الأمر (تُقفل بعد الدفع ولا يمكن إلغاؤها)
+      async function toggleMonthlyFee(studentId, checked) {
             const cls = getActiveClass();
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             if (!student.feesPaid) student.feesPaid = {};
@@ -1130,13 +1468,15 @@
             persistState();
             renderStudentsTable();
 
-            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto').checked;
+            const autoWhatsApp = document.getElementById('toggle-whatsapp-auto')?.checked;
             if (autoWhatsApp) {
                 triggerWhatsAppNotification(student, cls);
             }
-            if (typeof syncStudentFeesToSupabase === 'function') syncStudentFeesToSupabase(student);
-        }
 
+            if (typeof syncStudentFeesToSupabase === 'function') {
+                await syncStudentFeesToSupabase(student);
+            }
+        }
         function triggerWhatsAppNotification(student, cls) {
             const formattedDate = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
             const msg = `السلام عليكم ولي أمر الطالب/ة (${student.name}) المحترم،\nنحيط سيادتكم علماً بأنه تم استلام رسوم شهر (${appState.selectedMonth}) بنجاح اليوم الموافق ${formattedDate}.\nمجموعة: ${cls.name}\nمع تحيات: ${appState.teacher.name}`;
@@ -1144,7 +1484,6 @@
             document.getElementById('wa-recipient-info').textContent = `إلى ولي الأمر: ${student.phone}`;
             document.getElementById('wa-message-preview').innerText = msg;
 
-            // تجهيز رابط واتساب دولي لمصر (20+)
             let cleanPhone = (student.phone || '').replace(/\D/g, '');
             if (cleanPhone.startsWith('0')) cleanPhone = '2' + cleanPhone;
             document.getElementById('wa-direct-link').href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
@@ -1153,50 +1492,105 @@
         }
 
         // 7. تحديث درجة الامتحان الثابتة
-        function updateExamScore(studentId, value) {
+        async function updateExamScore(studentId, value) {
             const cls = getActiveClass();
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
             student.examScore = value;
             persistState();
+
+            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
+                const numericScore = value === '' ? null : Number(value);
+                const { error } = await supabaseClient
+                    .from('students')
+                    .update({ exam_score: numericScore })
+                    .eq('id', student.id);
+
+                if (error) {
+                    console.warn('Update exam score warning:', error.message);
+                }
+            }
         }
 
         // 8. إضافة طالب جديد وترتيبه أبجدياً
-        function openAddStudentModal() {
-            document.getElementById('new-student-name').value = '';
-            document.getElementById('new-student-phone').value = '';
-            document.getElementById('modal-add-student').classList.remove('hidden');
+   function openAddStudentModal() {
+    const cls = typeof getActiveClass === 'function' ? getActiveClass() : null;
+    if (!cls) {
+        if (typeof showToast === 'function') showToast('اختر صفاً دراسياً أولاً');
+        return;
+    }
+
+    const nameInput = document.getElementById('new-student-name');
+    const phoneInput = document.getElementById('new-student-phone');
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
+
+    const modal = document.getElementById('modal-add-student');
+    if (modal) {
+        modal.classList.remove('hidden');
+        if (nameInput) nameInput.focus();
+    }
+}
+async function handleAddStudent(e) {
+    e.preventDefault();
+    const name = document.getElementById('new-student-name').value.trim();
+    const phone = document.getElementById('new-student-phone').value.trim();
+    const cls = getActiveClass();
+    if (!name || !cls) return;
+
+    const tempId = 'st_' + Date.now();
+    const newStudent = {
+        id: tempId,
+        classId: cls.id,
+        name,
+        phone,
+        examScore: '',
+        feesPaid: {},
+        joinedDate: appState.selectedDate < getTodayStr() ? appState.selectedDate : getTodayStr(),
+        attendance: { [appState.selectedDate]: true }
+    };
+
+    cls.students.push(newStudent);
+    persistState();
+    closeModal('modal-add-student');
+    renderStudentsTable();
+    showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+
+    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+        const { data, error } = await supabaseClient
+            .from('students')
+            .insert([{
+                teacher_id: appState.teacher.id,
+                class_id: cls.id,
+                name: name,
+                parent_phone: phone || null,
+                exam_score: null
+            }])
+            .select('id, teacher_id, class_id, name, parent_phone, exam_score')
+            .maybeSingle();
+
+        if (error) {
+            console.warn('Insert student warning:', error.message);
+            showToast('تم الحفظ محلياً وسيتم المزامنة لاحقاً');
+            return;
         }
 
-        function handleAddStudent(e) {
-            e.preventDefault();
-            const name = document.getElementById('new-student-name').value.trim();
-            const phone = document.getElementById('new-student-phone').value.trim();
-            const cls = getActiveClass();
-            if (!name || !cls) return;
-
-            const newStudent = {
-                id: 'st_' + Date.now(),
-                name,
-                phone,
-                examScore: '',
-                feesPaid: {},
-                joinedDate: appState.selectedDate < getTodayStr() ? appState.selectedDate : getTodayStr(),
-                attendance: { [appState.selectedDate]: true }
-            };
-
-            cls.students.push(newStudent);
-            persistState();
-            closeModal('modal-add-student');
-            renderStudentsTable();
-            showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+        if (data && data.id) {
+            const target = cls.students.find(s => s.id === tempId);
+            if (target) {
+                target.id = data.id;
+                target.classId = data.class_id || cls.id;
+                persistState();
+                renderStudentsTable();
+            }
         }
-
+    }
+}
         // تعديل اسم الطالب ورقم ولي الأمر مع إعادة الترتيب الأبجدي والأكواد
         function openEditStudentModal(studentId) {
             const cls = getActiveClass();
             if (!cls) return;
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             document.getElementById('edit-student-id').value = student.id;
@@ -1205,7 +1599,7 @@
             document.getElementById('modal-edit-student').classList.remove('hidden');
         }
 
-        function handleEditStudent(e) {
+        async function handleEditStudent(e) {
             e.preventDefault();
             const studentId = document.getElementById('edit-student-id').value;
             const name = document.getElementById('edit-student-name').value.trim();
@@ -1213,7 +1607,7 @@
             const cls = getActiveClass();
             if (!name || !cls) return;
 
-            const student = cls.students.find(s => s.id === studentId);
+            const student = cls.students.find(s => String(s.id) === String(studentId));
             if (!student) return;
 
             student.name = name;
@@ -1222,15 +1616,70 @@
             closeModal('modal-edit-student');
             renderStudentsTable();
             showToast(`تم تعديل بيانات "${name}" وإعادة الترتيب الأبجدي`);
+
+            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
+                const { error } = await supabaseClient
+                    .from('students')
+                    .update({
+                        name: name,
+                        parent_phone: phone || null
+                    })
+                    .eq('id', student.id);
+
+                if (error) {
+                    console.warn('Update student warning:', error.message);
+                }
+            }
+        }
+        async function syncStudentAttendanceToSupabase(student) {
+            if (!supabaseClient || appState.isOffline) return;
+            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+
+            const { error } = await supabaseClient
+                .from('students')
+                .update({ attendance: student.attendance || {} })
+                .eq('id', student.id);
+
+            if (error) {
+                console.warn('Attendance sync warning:', error.message);
+                showToast('تم حفظ الحضور محلياً وسيتم المزامنة لاحقاً');
+            }
         }
 
-        // 9. زر تأكيد وحفظ التعديلات SAVE
-        function saveAllChanges() {
+        async function syncStudentFeesToSupabase(student) {
+            if (!supabaseClient || appState.isOffline) return;
+            if (!student || !student.id || String(student.id).startsWith('st_')) return;
+
+            const { error } = await supabaseClient
+                .from('students')
+                .update({ fees_paid: student.feesPaid || {} })
+                .eq('id', student.id);
+
+            if (error) {
+                console.warn('Fees sync warning:', error.message);
+                showToast('تم حفظ الرسوم محلياً وسيتم المزامنة لاحقاً');
+            }
+        }
+
+
+        // 9. زر تأكيد وحفظ التعديلات SAVE (يرفع سجلات الحضور للسحابة في أي وقت)
+        async function saveAllChanges() {
             persistState();
             if (appState.isOffline) {
                 showToast('تم حفظ التعديلات محلياً على الهاتف (سيتم الرفع عند توفر النت)');
-            } else {
+                return;
+            }
+            if (!supabaseClient || !appState.teacher || !appState.teacher.id) {
+                showToast('تم الحفظ محلياً (سجّل الدخول لرفع البيانات للسحابة)');
+                return;
+            }
+            const ok = await uploadAttendanceToCloud();
+            if (ok) {
+                appState.pendingCloudUpload = false;
+                persistState();
                 showToast('تم تأكيد الحفظ ومزامنة البيانات مع السحابة بنجاح ✓');
+            } else {
+                showToast('تم الحفظ محلياً وتعذّر رفع بعض السجلات، سيتم المحاولة لاحقاً');
             }
         }
 
@@ -1248,7 +1697,7 @@
             renderStudentsTable();
             showToast(`تم حذف الطالب "${student.name}"`);
 
-            if (typeof supabaseClient !== 'undefined' && supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
+            if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
                 const { error } = await supabaseClient.from('students').delete().eq('id', student.id);
                 if (error) console.warn('Delete student warning:', error.message);
             }
@@ -1274,7 +1723,7 @@
             renderClassesList();
             showToast(`تم حذف الصف "${cls.name}"`);
 
-            if (typeof supabaseClient !== 'undefined' && supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
+            if (supabaseClient && !appState.isOffline && !String(cls.id).startsWith('cls_')) {
                 await supabaseClient.from('students').delete().eq('class_id', cls.id);
                 const { error } = await supabaseClient.from('classes').delete().eq('id', cls.id);
                 if (error) console.warn('Delete class warning:', error.message);
@@ -1352,14 +1801,29 @@
             }, 3000);
         }
 
-        // تهيئة التطبيق عند التحميل
-        window.onload = function() {
+        // تهيئة التطبيق عند التحميل والاستماع لتغيرات جلسة Supabase
+        window.onload = async function() {
             loadState();
+
+            // تسجيل غياب الأيام المنتهية ورفع الحضور للسحابة عند عبور اليوم
             runEndOfDayProcess();
             setInterval(runEndOfDayProcess, 60000);
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) runEndOfDayProcess();
             });
+
+            if (supabaseClient) {
+                supabaseClient.auth.onAuthStateChange((event, session) => {
+                    if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session && session.user) {
+                        handleAuthenticatedGoogleUser(session.user);
+                    }
+                });
+
+                const { data } = await supabaseClient.auth.getSession();
+                if (data && data.session && data.session.user) {
+                    await handleAuthenticatedGoogleUser(data.session.user);
+                }
+            }
         };
     </script>
 </body>
