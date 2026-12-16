@@ -1837,7 +1837,12 @@ if (autoWhatsApp) {
 }
 function triggerWhatsAppNotification(student, cls) {
 const formattedDate = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
-const msg = السلام عليكم ولي أمر الطالب/ة (${student.name}) المحترم،\nنحيط سيادتكم علماً بأنه تم استلام رسوم شهر (${appState.selectedMonth}) بنجاح اليوم الموافق ${formattedDate}.\nمجموعة: ${cls.name}\nمع تحيات: ${appState.teacher.name};
+const msg = [
+'السلام عليكم ولي أمر الطالب/ة (' + (student.name || '') + ') المحترم،',
+'نحيط سيادتكم علماً بأنه تم استلام رسوم شهر (' + appState.selectedMonth + ') بنجاح اليوم الموافق ' + formattedDate + '.',
+'مجموعة: ' + (cls.name || ''),
+'مع تحيات: ' + (appState.teacher.name || '')
+].join('\n');
 
         document.getElementById('wa-recipient-info').textContent = `إلى ولي الأمر: ${student.phone}`;
         document.getElementById('wa-message-preview').innerText = msg;
