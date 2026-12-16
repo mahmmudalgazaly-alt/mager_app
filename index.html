@@ -885,6 +885,16 @@ auth_user_id: authUserId || null
                 .maybeSingle();
 
             if (!error && existingTeacher) {
+                const accountStatus = String(existingTeacher.status || '').toLowerCase();
+
+if (accountStatus !== 'active') {
+    setAuthStatus(
+        'هذا الحساب موقوف من إدارة التطبيق. تواصل مع المالك لإعادة تفعيله.',
+        true
+    );
+    navigateTo('screen-login');
+    return;
+}
                 appState.teacher = {
                     id: existingTeacher.id,
                     email: existingTeacher.email || email,
