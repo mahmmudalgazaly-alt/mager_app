@@ -792,7 +792,6 @@
                     if (!selectErr && existing) {
                         const updateObj = { full_name: name };
                         if (phone) updateObj.phone = phone;
-                        if (authUserId) updateObj.auth_user_id = authUserId;
                         const { error: updErr } = await supabaseClient
                             .from('teachers')
                             .update(updateObj)
