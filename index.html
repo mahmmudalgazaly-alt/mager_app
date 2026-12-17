@@ -1318,13 +1318,44 @@ if (accountStatus !== 'active') {
                 badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • جاري المزامنة';
                 icon.className = 'fa-solid fa-wifi text-emerald-300';
                 label.textContent = 'أونلاين';
-                await flushSyncQueue();
-                await fetchClassesFromSupabase();
-                if (appState.activeClassId && appState.teacher?.id) {
-                    await fetchStudentsFromSupabase(appState.teacher.id);
-                }
-                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • تمت المزامنة';
-                showToast('عاد الاتصال! تم رفع ومزامنة كافة السجلات للسحابة');
+const queueSynced = await flushSyncQueue();
+
+if (!queueSynced || (appState.syncQueue || []).length > 0) {
+    badge.innerHTML = 'المزامنة غير مكتملة';
+    showToast('بعض العمليات لم تُرفع بعد. لم يتم تجديد التصريح');
+    return;
+}
+
+const classesLoaded = await fetchClassesFromSupabase();
+const studentsLoaded = await fetchStudentsFromSupabase(appState.teacher.id);
+
+if (!classesLoaded || !studentsLoaded) {
+    badge.innerHTML = 'تعذر إكمال المزامنة';
+    showToast('تعذر تحميل كل البيانات. لم يتم تجديد التصريح');
+    return;
+}
+
+const { data: licenseData, error: licenseError } =
+    await supabaseClient.rpc('teacher_complete_sync');
+
+if (
+    licenseError ||
+    !Array.isArray(licenseData) ||
+    !licenseData[0]?.license_expires_at
+) {
+    console.error('License renewal error:', licenseError);
+    showToast('المزامنة تمت، لكن تعذر تجديد التصريح');
+    return;
+}
+
+const expiry = new Date(
+    licenseData[0].license_expires_at
+).toLocaleString('ar-EG');
+
+badge.innerHTML =
+    '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل • التصريح متجدد';
+
+showToast(`تمت المزامنة وتجديد التصريح حتى ${expiry}`);
             }
     }
 
@@ -1333,8 +1364,8 @@ if (accountStatus !== 'active') {
 // ==================== شاشة الصفوف الدراسية ====================
 
 async function fetchClassesFromSupabase() {
-if (!supabaseClient || !appState.teacher?.id) return;
-if (appState.isOffline) return;
+if (!supabaseClient || !appState.teacher?.id) return false;
+if (appState.isOffline) return false;
 
 try {
     const { data, error } = await supabaseClient
@@ -1372,11 +1403,13 @@ try {
 
     persistState();
     renderClassesList();
+    return true;
 
 } catch (err) {
     console.error('Fetch classes error:', err);
     showToast('تعذر تحميل الصفوف: ' + err.message);
 }
+    return false;
 
 }
 function renderClassesList() {
@@ -1832,8 +1865,7 @@ return Object.values(student.attendance)
     }
 
 async function fetchStudentsFromSupabase(teacherId) {
-if (!supabaseClient || !teacherId) return;
-
+if (!supabaseClient || !teacherId) return false;
 const { data, error } = await supabaseClient
     .from('students')
     .select('id, teacher_id, class_id, name, parent_phone, exam_score, attendance, fees_paid, absence_count')
@@ -1841,10 +1873,10 @@ const { data, error } = await supabaseClient
 
 if (error) {
     console.warn('Fetch students warning:', error.message);
-    return;
+    return false;
 }
 
-if (!Array.isArray(data)) return;
+if (!Array.isArray(data)) return false;
 
 // تفريغ قوائم الطلاب الحالية قبل إعادة التوزيع لتفادي التكرار
 appState.classes.forEach(c => {
@@ -1871,6 +1903,8 @@ data.forEach(row => {
 
 persistState();
 renderStudentsTable();
+return true;
+    
 
 }
 // ==================== التفاعلات داخل الجدول ====================
