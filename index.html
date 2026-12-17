@@ -1304,77 +1304,116 @@ if (accountStatus !== 'active') {
 
     // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
 
-async function toggleOfflineMode() {
-    appState.isOffline = !appState.isOffline;
 
+async function toggleOfflineMode() {
     const badge = document.getElementById('sync-status-badge');
     const icon = document.getElementById('offline-icon');
     const label = document.getElementById('offline-label');
 
-    if (appState.isOffline) {
-        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> وضع أوفلاين (حفظ محلي على الهاتف)';
+    // تفعيل وضع الأوفلاين
+    if (!appState.isOffline) {
+        appState.isOffline = true;
+
+        badge.innerHTML =
+            '<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> وضع أوفلاين (حفظ محلي على الهاتف)';
+
         icon.className = 'fa-solid fa-plane text-amber-300';
         label.textContent = 'أوفلاين';
 
-        showToast('تم تفعيل وضع الأوفلاين: البيانات تُحفظ على الهاتف');
+        showToast('تم تفعيل وضع الأوفلاين: البيانات تُحفظ محلياً');
         return;
     }
 
-    badge.innerHTML = 'متصل بالسحابة • جاري المزامنة';
+    // العودة للإنترنت
+    if (!supabaseClient || !navigator.onLine) {
+        showToast('تعذر الاتصال بالإنترنت أو قاعدة البيانات');
+        return;
+    }
+
+    badge.innerHTML = 'متصل بالسحابة • جاري رفع البيانات';
     icon.className = 'fa-solid fa-wifi text-emerald-300';
-    label.textContent = 'أونلاين';
+    label.textContent = 'جاري المزامنة';
 
-    // 1. رفع جميع العمليات المعلقة
-    const queueSynced = await flushSyncQueue();
+    try {
+        // نسخ طابور العمليات المعلقة
+        const pendingOperations = JSON.parse(
+            JSON.stringify(appState.syncQueue || [])
+        );
 
-    if (!queueSynced || (appState.syncQueue || []).length > 0) {
-        badge.textContent = 'المزامنة غير مكتملة';
-        showToast('بعض العمليات لم تُرفع. لم يتم تجديد التصريح');
-        return;
+        // إرسال العمليات للسيرفر وتنفيذها وتجديد التصريح
+        const { data: syncResult, error: syncError } =
+            await supabaseClient.rpc('teacher_sync_and_renew', {
+                p_operations: pendingOperations
+            });
+
+        if (syncError) throw syncError;
+
+        if (
+            !syncResult ||
+            syncResult.success !== true ||
+            !syncResult.license_expires_at
+        ) {
+            throw new Error('لم يؤكد السيرفر نجاح المزامنة والتجديد');
+        }
+
+        // استعادة معرفات الفصول الحقيقية
+        const classMap = syncResult.class_id_map || {};
+
+        Object.entries(classMap).forEach(([tempId, realId]) => {
+            replaceTempClassId(tempId, realId);
+        });
+
+        // استعادة معرفات الطلاب الحقيقية
+        const studentMap = syncResult.student_id_map || {};
+
+        appState.classes.forEach(cls => {
+            (cls.students || []).forEach(student => {
+                const realId = studentMap[String(student.id)];
+
+                if (realId) {
+                    student.id = realId;
+                    student.classId = cls.id;
+                }
+            });
+        });
+
+        // فض طابور المزامنة بعد تأكيد نجاح السيرفر فقط
+        appState.syncQueue = [];
+        appState.isOffline = false;
+        persistState();
+
+        // تحديث البيانات المعروضة
+        await fetchClassesFromSupabase();
+
+        if (appState.activeClassId && appState.teacher?.id) {
+            await fetchStudentsFromSupabase(appState.teacher.id);
+        }
+
+        const expiry = new Date(
+            syncResult.license_expires_at
+        ).toLocaleString('ar-EG');
+
+        badge.innerHTML =
+            '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل • التصريح متجدد';
+
+        icon.className = 'fa-solid fa-wifi text-emerald-300';
+        label.textContent = 'أونلاين';
+
+        showToast(`نجحت المزامنة. التصريح ساري حتى ${expiry}`);
+
+    } catch (error) {
+        console.error('Sync and license error:', error);
+
+        // الاحتفاظ بالعمليات محلياً عند فشل المزامنة
+        appState.isOffline = true;
+        persistState();
+
+        badge.innerHTML = 'تعذرت المزامنة • البيانات محفوظة محلياً';
+        icon.className = 'fa-solid fa-triangle-exclamation text-amber-300';
+        label.textContent = 'إعادة المحاولة';
+
+        showToast('فشلت المزامنة أو عملية التجديد. لم يتم حذف البيانات');
     }
-
-    // 2. تجديد التصريح بعد نجاح رفع العمليات
-    const { data: licenseData, error: licenseError } =
-        await supabaseClient.rpc('teacher_complete_sync');
-
-    if (
-        licenseError ||
-        !Array.isArray(licenseData) ||
-        !licenseData[0]?.license_expires_at
-    ) {
-        console.error('License renewal error:', licenseError);
-        badge.textContent = 'تعذر تجديد التصريح';
-        showToast('تعذر تجديد التصريح. حاول الاتصال مرة أخرى');
-        return;
-    }
-
-    // 3. تحميل بيانات الفصول والطلاب بعد تجديد التصريح
-    const classesLoaded = await fetchClassesFromSupabase();
-
-    if (!classesLoaded) {
-        badge.textContent = 'تعذر تحميل الفصول';
-        showToast('تم تجديد التصريح، لكن تعذر تحميل الفصول');
-        return;
-    }
-
-    const studentsLoaded =
-        await fetchStudentsFromSupabase(appState.teacher.id);
-
-    if (!studentsLoaded) {
-        badge.textContent = 'تعذر تحميل الطلاب';
-        showToast('تم تجديد التصريح، لكن تعذر تحميل الطلاب');
-        return;
-    }
-
-    // 4. تأكيد نجاح العملية
-    const expiry = new Date(
-        licenseData[0].license_expires_at
-    ).toLocaleString('ar-EG');
-
-    badge.innerHTML =
-        '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل • التصريح متجدد';
-
-    showToast(`تمت المزامنة وتجديد التصريح حتى ${expiry}`);
 }
 
     // ==================== شاشة الصفوف الدراسية ====================
