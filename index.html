@@ -1760,7 +1760,7 @@ return Object.values(student.attendance)
 
                 <!-- درجة الامتحان (ثابتة لا تحذف بتغيير اليوم) -->
                 <td class="py-3 px-3 text-center col-exam">
-                    <input type="number" value="${student.examScore || ''}" placeholder="--" onchange="updateExamScore('${student.id}', this.value)" class="w-16 text-center py-1 px-2 rounded-lg border border-slate-200 focus:border-brand-500 outline-none font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                    <input type="number" value="${student.examScore || ''}" placeholder="--" oninput="updateExamScore('${student.id}', this.value)" onchange="updateExamScore('${student.id}', this.value)" class="w-16 text-center py-1 px-2 rounded-lg border border-slate-200 focus:border-brand-500 outline-none font-bold text-slate-800 bg-slate-50 focus:bg-white">
                 </td>
 
                 <!-- عدد مرات الغياب المحسوبة تلقائياً -->
@@ -2000,12 +2000,19 @@ const msg = [
     }
 
     // 7. تحديث درجة الامتحان الثابتة
-    async function updateExamScore(studentId, value) {
+async function updateExamScore(studentId, value) {
         const cls = getActiveClass();
+        if (!cls) return;
         const student = cls.students.find(s => String(s.id) === String(studentId));
         if (!student) return;
         student.examScore = value;
         persistState();
+
+        if (!String(student.id).startsWith('st_')) {
+            upsertQueueUpdate('UPDATE_STUDENT', student.id, {
+                exam_score: value === '' ? null : String(value)
+            });
+        }
         if (appState.isOffline && !String(student.id).startsWith('st_')) {
             upsertQueueUpdate('UPDATE_STUDENT', student.id, {
                 exam_score: value === '' ? null : String(value)
