@@ -1277,7 +1277,7 @@ if (accountStatus !== 'active') {
     }
 
     // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
-async function toggleOfflineMode() {
+    async function toggleOfflineMode() {
         appState.isOffline = !appState.isOffline;
         const badge = document.getElementById('sync-status-badge');
         const icon = document.getElementById('offline-icon');
