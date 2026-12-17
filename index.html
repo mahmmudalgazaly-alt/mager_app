@@ -1277,7 +1277,7 @@ if (accountStatus !== 'active') {
     }
 
     // تبديل وضع الأوفلاين / أونلاين لمحاكاة العمل داخل القاعة
-    function toggleOfflineMode() {
+async function toggleOfflineMode() {
         appState.isOffline = !appState.isOffline;
         const badge = document.getElementById('sync-status-badge');
         const icon = document.getElementById('offline-icon');
@@ -1603,8 +1603,7 @@ const isTemporary = String(cls.id).startsWith('cls_');
 
     if (!isTemporary && appState.isOffline) {
         enqueueSyncOp({ type: 'DELETE_CLASS', recordId: cls.id });
-    }
-if (!isTemporary) {
+    } else if (!isTemporary) {
     if (!supabaseClient || !appState.teacher.id) {
         showToast('تعذر الاتصال بقاعدة البيانات');
         return;
@@ -1886,6 +1885,11 @@ renderStudentsTable();
 
         if (!student.attendance) student.attendance = {};
         student.attendance[appState.selectedDate] = checked;
+        if (appState.isOffline && !String(student.id).startsWith('st_')) {
+            upsertQueueUpdate('UPDATE_STUDENT', student.id, {
+                attendance: student.attendance || {}
+            });
+        }
         syncStudentAttendanceToSupabase(student);
         persistState();
         renderStudentsTable();
@@ -1960,6 +1964,11 @@ if (
         return;
     }
 } else {
+    if (!String(student.id).startsWith('st_')) {
+        upsertQueueUpdate('UPDATE_STUDENT', student.id, {
+            fees_paid: student.feesPaid || {}
+        });
+    }
     showToast('تم تسجيل الدفع محلياً؛ المزامنة السحابية معلقة');
 }
 
@@ -1997,6 +2006,11 @@ const msg = [
         if (!student) return;
         student.examScore = value;
         persistState();
+        if (appState.isOffline && !String(student.id).startsWith('st_')) {
+            upsertQueueUpdate('UPDATE_STUDENT', student.id, {
+                exam_score: value === '' ? null : String(value)
+            });
+        }
 
         if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
             const scoreToSave = value === '' ? null : String(value);
@@ -2177,9 +2191,7 @@ const isTemporary = String(student.id).startsWith('st_');
 
     if (!isTemporary && appState.isOffline) {
         enqueueSyncOp({ type: 'DELETE_STUDENT', recordId: student.id });
-    }
-
-if (!isTemporary) {
+    } else if (!isTemporary) {
     if (!supabaseClient || !appState.teacher.id) {
         showToast('تعذر الاتصال بقاعدة البيانات');
         return;
