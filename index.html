@@ -880,17 +880,42 @@
                             .eq('id', item.recordId)
                             .eq('teacher_id', appState.teacher.id);
                         if (error) { remaining.push(item); continue; }
-                    } else if (item.type === 'INSERT_STUDENT') {
-                        if (String(item.payload.class_id).startsWith('cls_')) { remaining.push(item); continue; }
+} else if (item.type === 'INSERT_STUDENT') {
+                        const targetClass = appState.classes.find(c =>
+                            String(c.id) === String(item.payload.class_id) ||
+                            c.students.some(s => String(s.id) === String(item.tempId))
+                        );
+                        const liveStudent = targetClass && targetClass.students.find(s => String(s.id) === String(item.tempId));
+                        const resolvedClassId = targetClass ? targetClass.id : item.payload.class_id;
+
+                        if (!resolvedClassId || String(resolvedClassId).startsWith('cls_')) {
+                            remaining.push(item);
+                            continue;
+                        }
+
+                        const insertPayload = liveStudent ? {
+                            teacher_id: item.payload.teacher_id || appState.teacher?.id || null,
+                            class_id: resolvedClassId,
+                            name: liveStudent.name,
+                            parent_phone: liveStudent.phone || null,
+                            exam_score: liveStudent.examScore === '' || liveStudent.examScore == null ? null : String(liveStudent.examScore),
+                            attendance: liveStudent.attendance || {},
+                            fees_paid: liveStudent.feesPaid || {}
+                        } : { ...item.payload, class_id: resolvedClassId };
+
                         const { data, error } = await supabaseClient
                             .from('students')
-                            .insert([item.payload])
+                            .insert([insertPayload])
                             .select('id, class_id')
                             .maybeSingle();
                         if (error || !data) { remaining.push(item); continue; }
-                        const cls = appState.classes.find(c => String(c.id) === String(data.class_id));
-                        const st = cls && cls.students.find(s => String(s.id) === String(item.tempId));
-                        if (st) st.id = data.id;
+                        if (liveStudent) {
+                            liveStudent.id = data.id;
+                            liveStudent.classId = data.class_id;
+                        }
+                        (appState.syncQueue || []).forEach(op => {
+                            if (String(op.recordId) === String(item.tempId)) op.recordId = data.id;
+                        });
                     } else if (item.type === 'UPDATE_STUDENT') {
                         if (String(item.recordId).startsWith('st_')) { remaining.push(item); continue; }
                         const { error } = await supabaseClient
@@ -1964,10 +1989,17 @@ if (
         return;
     }
 } else {
-    if (!String(student.id).startsWith('st_')) {
+if (!String(student.id).startsWith('st_')) {
         upsertQueueUpdate('UPDATE_STUDENT', student.id, {
             fees_paid: student.feesPaid || {}
         });
+    } else {
+        const pendingInsert = (appState.syncQueue || []).find(
+            op => op.type === 'INSERT_STUDENT' && String(op.tempId) === String(student.id)
+        );
+        if (pendingInsert && pendingInsert.payload) {
+            pendingInsert.payload.fees_paid = student.feesPaid || {};
+        }
     }
     showToast('تم تسجيل الدفع محلياً؛ المزامنة السحابية معلقة');
 }
@@ -2008,10 +2040,14 @@ async function updateExamScore(studentId, value) {
         student.examScore = value;
         persistState();
 
+const examPayload = value === '' ? null : String(value);
         if (!String(student.id).startsWith('st_')) {
-            upsertQueueUpdate('UPDATE_STUDENT', student.id, {
-                exam_score: value === '' ? null : String(value)
-            });
+            upsertQueueUpdate('UPDATE_STUDENT', student.id, { exam_score: examPayload });
+        } else {
+            const pendingInsert = (appState.syncQueue || []).find(
+                op => op.type === 'INSERT_STUDENT' && String(op.tempId) === String(student.id)
+            );
+            if (pendingInsert && pendingInsert.payload) pendingInsert.payload.exam_score = examPayload;
         }
         if (appState.isOffline && !String(student.id).startsWith('st_')) {
             upsertQueueUpdate('UPDATE_STUDENT', student.id, {
