@@ -916,6 +916,7 @@
                         (appState.syncQueue || []).forEach(op => {
                             if (String(op.recordId) === String(item.tempId)) op.recordId = data.id;
                         });
+                        renderStudentsTable();
                     } else if (item.type === 'UPDATE_STUDENT') {
                         if (String(item.recordId).startsWith('st_')) { remaining.push(item); continue; }
                         const { error } = await supabaseClient
