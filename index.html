@@ -733,13 +733,14 @@
     const currentMonthStr = todayStr.slice(0, 7);
 
     let appState = {
-        teacher: { id: null, email: '', name: 'أ. محمود الغزالي', phone: '' },
-        isOffline: false,
-        activeClassId: null,
-        selectedDate: todayStr,
-        selectedMonth: currentMonthStr,
-        focusedStudentId: null,
-        classes: [
+            teacher: { id: null, email: '', name: 'أ. محمود الغزالي', phone: '' },
+            isOffline: false,
+            syncQueue: [],
+            activeClassId: null,
+            selectedDate: todayStr,
+            selectedMonth: currentMonthStr,
+            focusedStudentId: null,
+            classes: [
             {
                 id: 'cls_1',
                 name: 'الأول الإعدادي بنين',
@@ -810,6 +811,112 @@
             console.error('Error saving state:', e);
         }
     }
+    function enqueueSyncOp(op) {
+            if (!Array.isArray(appState.syncQueue)) appState.syncQueue = [];
+            appState.syncQueue.push({
+                queueId: 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                createdAt: new Date().toISOString(),
+                ...op
+            });
+            persistState();
+        }
+
+        function upsertQueueUpdate(type, recordId, payload) {
+            if (!Array.isArray(appState.syncQueue)) appState.syncQueue = [];
+            const existing = appState.syncQueue.find(
+                op => op.type === type && String(op.recordId) === String(recordId)
+            );
+            if (existing) {
+                existing.payload = { ...existing.payload, ...payload };
+                persistState();
+            } else {
+                enqueueSyncOp({ type, recordId, payload });
+            }
+        }
+
+        function replaceTempClassId(tempId, realId) {
+            const cls = appState.classes.find(c => String(c.id) === String(tempId));
+            if (cls) {
+                cls.id = realId;
+                cls.students.forEach(st => { st.classId = realId; });
+            }
+            if (String(appState.activeClassId) === String(tempId)) {
+                appState.activeClassId = realId;
+            }
+            (appState.syncQueue || []).forEach(item => {
+                if (String(item.recordId) === String(tempId)) item.recordId = realId;
+                if (item.payload && String(item.payload.class_id) === String(tempId)) {
+                    item.payload.class_id = realId;
+                }
+            });
+        }
+
+        async function flushSyncQueue() {
+            if (!supabaseClient || appState.isOffline || !navigator.onLine) return false;
+            if (!Array.isArray(appState.syncQueue) || appState.syncQueue.length === 0) return true;
+
+            const remaining = [];
+            for (const item of appState.syncQueue) {
+                try {
+                    if (item.type === 'INSERT_CLASS') {
+                        const { data, error } = await supabaseClient
+                            .from('classes')
+                            .insert([item.payload])
+                            .select('id, schedule_days, schedule_start_date')
+                            .maybeSingle();
+                        if (error || !data) { remaining.push(item); continue; }
+                        replaceTempClassId(item.tempId, data.id);
+                    } else if (item.type === 'UPDATE_CLASS') {
+                        const { error } = await supabaseClient
+                            .from('classes')
+                            .update(item.payload)
+                            .eq('id', item.recordId)
+                            .eq('teacher_id', appState.teacher.id);
+                        if (error) { remaining.push(item); continue; }
+                    } else if (item.type === 'DELETE_CLASS') {
+                        const { error } = await supabaseClient
+                            .from('classes')
+                            .delete()
+                            .eq('id', item.recordId)
+                            .eq('teacher_id', appState.teacher.id);
+                        if (error) { remaining.push(item); continue; }
+                    } else if (item.type === 'INSERT_STUDENT') {
+                        if (String(item.payload.class_id).startsWith('cls_')) { remaining.push(item); continue; }
+                        const { data, error } = await supabaseClient
+                            .from('students')
+                            .insert([item.payload])
+                            .select('id, class_id')
+                            .maybeSingle();
+                        if (error || !data) { remaining.push(item); continue; }
+                        const cls = appState.classes.find(c => String(c.id) === String(data.class_id));
+                        const st = cls && cls.students.find(s => String(s.id) === String(item.tempId));
+                        if (st) st.id = data.id;
+                    } else if (item.type === 'UPDATE_STUDENT') {
+                        if (String(item.recordId).startsWith('st_')) { remaining.push(item); continue; }
+                        const { error } = await supabaseClient
+                            .from('students')
+                            .update(item.payload)
+                            .eq('id', item.recordId)
+                            .eq('teacher_id', appState.teacher.id);
+                        if (error) { remaining.push(item); continue; }
+                    } else if (item.type === 'DELETE_STUDENT') {
+                        if (String(item.recordId).startsWith('st_')) continue;
+                        const { error } = await supabaseClient
+                            .from('students')
+                            .delete()
+                            .eq('id', item.recordId)
+                            .eq('teacher_id', appState.teacher.id);
+                        if (error) { remaining.push(item); continue; }
+                    }
+                } catch (e) {
+                    remaining.push(item);
+                }
+            }
+
+            appState.syncQueue = remaining;
+            persistState();
+            return remaining.length === 0;
+        }
 
     // حفظ أو تحديث سجل المدرس في جدول teachers بـ Supabase
     async function upsertTeacherToSupabase({ name, phone, email, authUserId }) {
@@ -1182,11 +1289,17 @@ if (accountStatus !== 'active') {
             label.textContent = 'أوفلاين';
             showToast('تم تفعيل وضع الأوفلاين: البيانات تُحفظ على الهاتف');
         } else {
-            badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • تمت المزامنة';
-            icon.className = 'fa-solid fa-wifi text-emerald-300';
-            label.textContent = 'أونلاين';
-            showToast('عاد الاتصال! تم رفع ومزامنة كافة السجلات للسحابة');
-        }
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • جاري المزامنة';
+                icon.className = 'fa-solid fa-wifi text-emerald-300';
+                label.textContent = 'أونلاين';
+                await flushSyncQueue();
+                await fetchClassesFromSupabase();
+                if (appState.activeClassId && appState.teacher?.id) {
+                    await fetchStudentsFromSupabase(appState.teacher.id);
+                }
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> متصل بالسحابة • تمت المزامنة';
+                showToast('عاد الاتصال! تم رفع ومزامنة كافة السجلات للسحابة');
+            }
     }
 
     // ==================== شاشة الصفوف الدراسية ====================
@@ -1332,15 +1445,30 @@ const newClass = {
 
 appState.classes.push(newClass);
 
-persistState();
-closeModal('modal-add-class');
-renderClassesList();
+    persistState();
+    closeModal('modal-add-class');
+    renderClassesList();
 
-if (
-    supabaseClient &&
-    !appState.isOffline &&
-    appState.teacher?.id
-) {
+    if (appState.isOffline || !supabaseClient || !appState.teacher?.id) {
+        enqueueSyncOp({
+            type: 'INSERT_CLASS',
+            tempId: tempId,
+            payload: {
+                teacher_id: appState.teacher?.id || null,
+                name,
+                schedule_time: time,
+                schedule_days: scheduleDays
+            }
+        });
+        showToast(`تمت إضافة صف "${name}" محلياً وسيُرفع عند عودة الإنترنت`);
+        return;
+    }
+
+    if (
+        supabaseClient &&
+        !appState.isOffline &&
+        appState.teacher?.id
+    ) {
     const { data, error } = await supabaseClient
         .from('classes')
         .insert([{
@@ -1473,11 +1601,9 @@ if (!confirmed) return;
 
 const isTemporary = String(cls.id).startsWith('cls_');
 
-if (!isTemporary && appState.isOffline) {
-    showToast('اتصل بالإنترنت أولاً لحذف الصف');
-    return;
-}
-
+    if (!isTemporary && appState.isOffline) {
+        enqueueSyncOp({ type: 'DELETE_CLASS', recordId: cls.id });
+    }
 if (!isTemporary) {
     if (!supabaseClient || !appState.teacher.id) {
         showToast('تعذر الاتصال بقاعدة البيانات');
@@ -1925,12 +2051,31 @@ const newStudent = {
 };
 
 cls.students.push(newStudent);
-persistState();
-closeModal('modal-add-student');
-renderStudentsTable();
-showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+    persistState();
+    closeModal('modal-add-student');
+    renderStudentsTable();
 
-if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
+    if (appState.isOffline || !supabaseClient || !appState.teacher?.id) {
+        enqueueSyncOp({
+            type: 'INSERT_STUDENT',
+            tempId: tempId,
+            payload: {
+                teacher_id: appState.teacher?.id || null,
+                class_id: cls.id,
+                name: name,
+                parent_phone: phone || null,
+                exam_score: null,
+                attendance: newStudent.attendance,
+                fees_paid: {}
+            }
+        });
+        showToast(`تمت إضافة "${name}" محلياً وسيُرفع عند عودة الإنترنت`);
+        return;
+    }
+
+    showToast(`تمت إضافة "${name}" وترتيبه أبجدياً`);
+
+    if (supabaseClient && !appState.isOffline && appState.teacher && appState.teacher.id) {
     const { data, error } = await supabaseClient
         .from('students')
         .insert([{
@@ -1990,6 +2135,12 @@ if (!student) return;
         persistState();
         closeModal('modal-edit-student');
         renderStudentsTable();
+        if (appState.isOffline && !String(student.id).startsWith('st_')) {
+                upsertQueueUpdate('UPDATE_STUDENT', student.id, {
+                    name: student.name,
+                    parent_phone: student.phone || null
+                });
+            }
         showToast(`تم تعديل بيانات "${name}" وإعادة الترتيب الأبجدي`);
 
         if (supabaseClient && !appState.isOffline && !String(student.id).startsWith('st_')) {
@@ -2024,11 +2175,9 @@ if (!confirmed) return;
 
 const isTemporary = String(student.id).startsWith('st_');
 
-// منع حذف سجل سحابي دون اتصال بالإنترنت
-if (!isTemporary && appState.isOffline) {
-    showToast('اتصل بالإنترنت أولاً لحذف الطالب');
-    return;
-}
+    if (!isTemporary && appState.isOffline) {
+        enqueueSyncOp({ type: 'DELETE_STUDENT', recordId: student.id });
+    }
 
 if (!isTemporary) {
     if (!supabaseClient || !appState.teacher.id) {
