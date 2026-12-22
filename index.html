@@ -1783,22 +1783,38 @@ try {
 
     if (error) throw error;
 
-    const localById = new Map(
+const localById = new Map(
         (appState.classes || []).map(c => [String(c.id), c])
     );
 
-    appState.classes = (data || []).map(row => {
-        const existingLocal = localById.get(String(row.id));
+    const cloudIds = new Set((data || []).map(r => String(r.id)));
+    const queuedTempIds = new Set(
+        (appState.syncQueue || [])
+            .filter(op => op.type === 'INSERT_CLASS' && op.tempId)
+            .map(op => String(op.tempId))
+    );
 
-        return {
-            id: row.id,
-            name: row.name,
-            time: row.schedule_time || '',
-            scheduleDays: row.schedule_days || [],
-            scheduleStartDate: row.schedule_start_date,
-            students: existingLocal ? existingLocal.students : []
-        };
-    });
+    const pendingLocalClasses = (appState.classes || []).filter(c =>
+        String(c.id).startsWith('cls_') &&
+        !cloudIds.has(String(c.id)) &&
+        queuedTempIds.has(String(c.id))
+    );
+
+    appState.classes = [
+        ...(data || []).map(row => {
+            const existingLocal = localById.get(String(row.id));
+
+            return {
+                id: row.id,
+                name: row.name,
+                time: row.schedule_time || '',
+                scheduleDays: row.schedule_days || [],
+                scheduleStartDate: row.schedule_start_date,
+                students: existingLocal ? existingLocal.students : []
+            };
+        }),
+        ...pendingLocalClasses
+    ];
 
     persistState();
     renderClassesList();
@@ -1938,9 +1954,20 @@ appState.classes.push(newClass);
         .select('id, teacher_id, name, schedule_time, schedule_days, schedule_start_date')
         .maybeSingle();
 
-    if (error) {
+if (error) {
         console.error('Insert class error:', error);
-        showToast('تعذر حفظ الصف على السحابة');
+        enqueueSyncOp({
+            type: 'INSERT_CLASS',
+            tempId: tempId,
+            payload: {
+                teacher_id: appState.teacher?.id || null,
+                name,
+                schedule_time: time,
+                schedule_days: scheduleDays
+            }
+        });
+        renderClassesList();
+        showToast('تعذر الحفظ الفوري (403)؛ تم إبقاء الصف في الطابور المحلي');
         return;
     }
 
