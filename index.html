@@ -292,7 +292,44 @@
         </div>
         <div id="admin-panel-status" class="mb-4 text-sm font-bold text-slate-600" aria-live="polite">جارٍ التحقق من صلاحية الإدارة...</div>
         <div id="admin-teachers-list" class="space-y-3"></div>
+
+        <section class="mt-8 bg-white border border-emerald-100 rounded-2xl p-4 sm:p-5 shadow-sm">
+            <div class="flex items-center justify-between gap-3 mb-3">
+                <div>
+                    <h2 class="font-extrabold text-slate-900">اشتراكات التطبيق المدفوعة</h2>
+                    <p class="text-xs text-slate-500 mt-1">تفعيل يدوي بعد مراجعة إثبات الدفع على واتساب</p>
+                </div>
+                <button type="button" onclick="refreshAdminSubscriptions()" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">
+                    <i class="fa-solid fa-rotate ml-1"></i> تحديث الاشتراكات
+                </button>
+            </div>
+            <div id="admin-subscriptions-status" class="text-xs text-slate-500 mb-3" aria-live="polite">جارٍ تحميل الاشتراكات...</div>
+            <div id="admin-subscriptions-list" class="space-y-3"></div>
+        </section>
     </main>
+</div>
+
+<!-- ==================== شاشة الاشتراك المدفوع ==================== -->
+<div id="screen-subscription" class="hidden min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    <section class="w-full max-w-md bg-white rounded-3xl border border-amber-200 shadow-xl p-6 text-center">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl">
+            <i class="fa-solid fa-receipt"></i>
+        </div>
+        <h1 class="text-xl font-extrabold text-slate-900">اشتراك التطبيق</h1>
+        <p id="subscription-gate-message" class="text-sm text-slate-600 leading-7 mt-3">
+            يلزم وجود اشتراك مدفوع ساري لاستخدام التطبيق.
+        </p>
+        <div id="subscription-gate-details" class="my-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-6"></div>
+        <button type="button" onclick="requestSubscriptionViaWhatsApp()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">
+            <i class="fa-brands fa-whatsapp ml-1"></i> طلب أو تجديد الاشتراك عبر واتساب
+        </button>
+        <button id="subscription-admin-button" type="button" onclick="openAdminPanel()" class="hidden w-full mt-2 py-2.5 rounded-xl bg-slate-800 text-white font-bold">
+            فتح لوحة المالك
+        </button>
+        <button type="button" onclick="handleLogout()" class="w-full mt-2 py-2.5 text-slate-500 text-sm font-bold">
+            تسجيل الخروج
+        </button>
+    </section>
 </div>
 
 <!-- ==================== 4. شاشة إدارة الطلاب والجدول (Class Dashboard) ==================== -->
@@ -478,6 +515,20 @@
                 </div>
                 <input type="checkbox" id="toggle-whatsapp-auto" checked class="custom-checkbox fee-check">
             </label>
+        </div>
+
+        <!-- الاشتراك المدفوع -->
+        <div>
+            <h4 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">اشتراك التطبيق</h4>
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-100">
+                <p class="text-xs text-amber-900 leading-6 mb-3">لطلب اشتراك جديد أو تجديد اشتراكك، تواصل مع إدارة التطبيق عبر واتساب وأرسل صورة إثبات الدفع داخل المحادثة.</p>
+                <button type="button" onclick="requestSubscriptionViaWhatsApp(); toggleSideDrawer(false);" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold">
+                    <i class="fa-brands fa-whatsapp ml-1"></i> الاشتراك والتجديد عبر واتساب
+                </button>
+                <button type="button" onclick="showMySubscriptionStatus()" class="w-full mt-2 py-2 px-3 rounded-xl bg-white border border-amber-200 text-amber-900 text-xs font-bold">
+                    عرض حالة اشتراكي
+                </button>
+            </div>
         </div>
 
         <!-- سجل الحضور التاريخي -->
@@ -775,6 +826,13 @@
     // لا نحفظ صفة المالك محلياً؛ يتم إثباتها من Supabase في كل جلسة.
     let isOwnerAdmin = false;
     let ownerTeachersCache = [];
+    let ownerSubscriptionsCache = [];
+    let currentSubscriptionInfo = null;
+
+    // ضع رقم واتساب المالك بصيغة دولية بدون علامة + أو مسافات.
+    // مثال مصر: 201XXXXXXXXX
+    const OWNER_WHATSAPP_NUMBER = '201141934073';
+
 
     function setAuthStatus(message, isError = false) {
         const box = document.getElementById('google-auth-status');
@@ -1035,6 +1093,10 @@ if (accountStatus !== 'active') {
                     phone: existingTeacher.phone || ''
                 };
                 persistState();
+
+                // الاشتراك المدفوع مستقل عن تصريح المزامنة لمدة 24 ساعة.
+                if (!ownerAccess && !(await checkTeacherSubscriptionAndRoute())) return;
+
                 showToast(`أهلاً بك يا ${appState.teacher.name}`);
                 navigateTo('screen-classes');
                 return;
@@ -1129,6 +1191,222 @@ if (accountStatus !== 'active') {
         });
     }
 
+
+    function formatSubscriptionStatus(subscription) {
+        if (!subscription || !subscription.subscription_id) return 'لا يوجد اشتراك';
+        if (String(subscription.subscription_status || '').toLowerCase() !== 'active') return 'موقوف';
+        if (!subscription.subscription_expires_at || new Date(subscription.subscription_expires_at).getTime() <= Date.now()) return 'منتهي';
+        return 'نشط';
+    }
+
+    function renderAdminSubscriptions() {
+        const container = document.getElementById('admin-subscriptions-list');
+        const statusBox = document.getElementById('admin-subscriptions-status');
+        if (!container) return;
+
+        container.innerHTML = '';
+        if (!ownerSubscriptionsCache.length) {
+            container.innerHTML = '<div class="p-4 rounded-xl bg-slate-50 text-center text-sm text-slate-500">لا توجد حسابات مدرسين لعرضها.</div>';
+            if (statusBox) statusBox.textContent = 'لا توجد بيانات.';
+            return;
+        }
+
+        if (statusBox) {
+            const activeCount = ownerSubscriptionsCache.filter(x => formatSubscriptionStatus(x) === 'نشط').length;
+            statusBox.textContent = `عدد الحسابات: ${ownerSubscriptionsCache.length} • اشتراكات سارية: ${activeCount}`;
+        }
+
+        ownerSubscriptionsCache.forEach(subscription => {
+            const teacherId = subscription.teacher_id;
+            const status = formatSubscriptionStatus(subscription);
+
+            const card = document.createElement('article');
+            card.className = 'border border-slate-200 rounded-xl p-3 flex flex-col gap-3';
+
+            const info = document.createElement('div');
+            info.className = 'min-w-0';
+
+            const title = document.createElement('div');
+            title.className = 'font-extrabold text-slate-900 text-sm';
+            title.textContent = subscription.teacher_name || 'مدرس بدون اسم';
+
+            const email = document.createElement('div');
+            email.className = 'text-xs text-slate-500 break-all mt-1';
+            email.textContent = subscription.teacher_email || 'لا يوجد بريد';
+
+            const details = document.createElement('div');
+            details.className = 'text-xs text-slate-600 mt-2';
+            details.textContent = `الحالة: ${status} • انتهاء الاشتراك: ${formatAdminDate(subscription.subscription_expires_at)}`;
+
+            info.append(title, email, details);
+
+            const controls = document.createElement('div');
+            controls.className = 'flex flex-wrap items-center gap-2';
+
+            const duration = document.createElement('select');
+            duration.className = 'border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold bg-white';
+            duration.setAttribute('aria-label', 'مدة الاشتراك');
+            [
+                ['1', 'شهر واحد'],
+                ['3', '3 أشهر'],
+                ['6', '6 أشهر'],
+                ['12', '12 شهرًا']
+            ].forEach(([value, label]) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label;
+                duration.appendChild(option);
+            });
+
+            const activate = document.createElement('button');
+            activate.type = 'button';
+            activate.className = 'px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold';
+            activate.textContent = subscription.subscription_id ? 'تجديد / تمديد' : 'تفعيل الاشتراك';
+            activate.disabled = !teacherId;
+            activate.addEventListener('click', () => setTeacherSubscription(teacherId, 'active', Number(duration.value)));
+
+            const suspend = document.createElement('button');
+            suspend.type = 'button';
+            suspend.className = 'px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold disabled:opacity-40';
+            suspend.textContent = 'إيقاف الاشتراك';
+            suspend.disabled = !subscription.subscription_id || subscription.subscription_status !== 'active';
+            suspend.addEventListener('click', () => setTeacherSubscription(teacherId, 'suspended', 1));
+
+            controls.append(duration, activate, suspend);
+            card.append(info, controls);
+            container.appendChild(card);
+        });
+    }
+
+    async function refreshAdminSubscriptions(quiet = false) {
+        if (!isOwnerAdmin || !supabaseClient) return false;
+
+        const statusBox = document.getElementById('admin-subscriptions-status');
+        if (statusBox) statusBox.textContent = 'جارٍ تحميل الاشتراكات...';
+
+        try {
+            const { data, error } = await supabaseClient.rpc('admin_list_subscriptions');
+            if (error) throw error;
+
+            ownerSubscriptionsCache = Array.isArray(data) ? data : [];
+            renderAdminSubscriptions();
+            return true;
+        } catch (error) {
+            console.error('Load subscriptions error:', error);
+            if (statusBox) statusBox.textContent = 'تعذر تحميل الاشتراكات: ' + (error.message || 'خطأ غير معروف');
+            if (!quiet) showToast('تعذر تحميل اشتراكات المدرسين.');
+            return false;
+        }
+    }
+
+    async function setTeacherSubscription(teacherId, status, months) {
+        if (!isOwnerAdmin || !supabaseClient || !teacherId) {
+            showToast('لا توجد صلاحية لتنفيذ هذا الإجراء.');
+            return;
+        }
+
+        const action = status === 'active' ? `تفعيل / تمديد الاشتراك لمدة ${months} شهر` : 'إيقاف الاشتراك';
+        if (!confirm(`هل تريد ${action}؟`)) return;
+
+        try {
+            const { data, error } = await supabaseClient.rpc('admin_set_subscription', {
+                p_teacher_id: teacherId,
+                p_status: status,
+                p_months: months,
+                p_device_id: null
+            });
+            if (error) throw error;
+            if (!data || data.success !== true) throw new Error('لم يؤكد الخادم نجاح العملية');
+
+            showToast(status === 'active' ? 'تم تفعيل / تجديد الاشتراك بنجاح.' : 'تم إيقاف الاشتراك.');
+            await refreshAdminSubscriptions(true);
+        } catch (error) {
+            console.error('Set subscription error:', error);
+            showToast('تعذر تنفيذ الاشتراك: ' + (error.message || 'خطأ غير معروف'));
+        }
+    }
+
+    async function showMySubscriptionStatus() {
+        if (!supabaseClient) {
+            showToast('يلزم الاتصال للتحقق من الاشتراك.');
+            return;
+        }
+        try {
+            const { data, error } = await supabaseClient.rpc('teacher_get_my_subscription');
+            if (error) throw error;
+            currentSubscriptionInfo = data || null;
+            renderSubscriptionGate(data, 'هذه هي حالة اشتراكك الحالية.');
+            navigateTo('screen-subscription');
+        } catch (error) {
+            console.error('Subscription status error:', error);
+            showToast('تعذر التحقق من الاشتراك. اتصل بالإنترنت وحاول مجددًا.');
+        }
+    }
+
+    function renderSubscriptionGate(info, customMessage) {
+        const messageBox = document.getElementById('subscription-gate-message');
+        const detailsBox = document.getElementById('subscription-gate-details');
+        const adminButton = document.getElementById('subscription-admin-button');
+        if (messageBox) messageBox.textContent = customMessage || 'لا يوجد اشتراك مدفوع نشط لهذا الحساب. تواصل مع الإدارة وأرسل إثبات الدفع عبر واتساب.';
+        if (adminButton) adminButton.classList.toggle('hidden', !isOwnerAdmin);
+
+        if (detailsBox) {
+            if (!info || info.has_subscription !== true) {
+                detailsBox.textContent = 'حالة الاشتراك: لا يوجد اشتراك مسجل لهذا الحساب.';
+            } else {
+                const active = info.is_active === true;
+                const state = active ? 'نشط' : (info.status === 'suspended' ? 'موقوف' : 'منتهي');
+                detailsBox.textContent = `حالة الاشتراك: ${state} • تاريخ الانتهاء: ${formatAdminDate(info.expires_at)}`;
+            }
+        }
+    }
+
+    async function checkTeacherSubscriptionAndRoute() {
+        if (!supabaseClient) {
+            renderSubscriptionGate(null, 'تعذر الاتصال للتحقق من الاشتراك. اتصل بالإنترنت ثم أعد المحاولة.');
+            navigateTo('screen-subscription');
+            return false;
+        }
+
+        try {
+            const { data, error } = await supabaseClient.rpc('teacher_get_my_subscription');
+            if (error) throw error;
+
+            currentSubscriptionInfo = data || null;
+            if (!data || data.is_active !== true) {
+                renderSubscriptionGate(data);
+                navigateTo('screen-subscription');
+                return false;
+            }
+            return true;
+        } catch (error) {
+            console.error('Subscription verification error:', error);
+            renderSubscriptionGate(null, 'تعذر التحقق من حالة الاشتراك من الخادم. اتصل بالإنترنت وحاول مجددًا.');
+            navigateTo('screen-subscription');
+            return false;
+        }
+    }
+
+    function requestSubscriptionViaWhatsApp() {
+        const number = String(OWNER_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+        if (number.length < 10 || number === 'OWNERWHATSAPPNUMBERHERE') {
+            showToast('رقم واتساب المالك لم يُضف إلى إعدادات التطبيق بعد.');
+            return;
+        }
+
+        const teacherName = appState.teacher?.name || 'مدرس';
+        const teacherEmail = appState.teacher?.email || '';
+        const message = [
+            'السلام عليكم، أريد تفعيل أو تجديد اشتراك تطبيق مساعد المعلم.',
+            `الاسم: ${teacherName}`,
+            teacherEmail ? `البريد: ${teacherEmail}` : '',
+            'سأرسل صورة إثبات الدفع في هذه المحادثة. برجاء مراجعة الدفع وتفعيل الاشتراك.'
+        ].filter(Boolean).join('\n');
+
+        const url = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     async function verifyOwnerAndLoadTeachers(quiet = false) {
         if (!supabaseClient) {
             isOwnerAdmin = false;
@@ -1145,6 +1423,7 @@ if (accountStatus !== 'active') {
             ownerTeachersCache = Array.isArray(data) ? data : [];
             updateAdminButtonVisibility();
             renderAdminTeachers();
+            await refreshAdminSubscriptions(true);
             const statusBox = document.getElementById('admin-panel-status');
             if (statusBox) statusBox.textContent = `تم التحقق من صلاحية المالك. عدد حسابات المدرسين: ${ownerTeachersCache.length}`;
             return true;
@@ -1175,7 +1454,10 @@ if (accountStatus !== 'active') {
             return;
         }
         const loaded = await verifyOwnerAndLoadTeachers(false);
-        if (loaded) showToast('تم تحديث قائمة المدرسين.');
+        if (loaded) {
+            await refreshAdminSubscriptions(true);
+            showToast('تم تحديث بيانات المدرسين والاشتراكات.');
+        }
     }
 
     async function changeTeacherStatus(teacherId, newStatus) {
@@ -1212,8 +1494,9 @@ if (accountStatus !== 'active') {
             showToast('هذه الشاشة مخصصة لمالك التطبيق.');
             return;
         }
-        ['screen-splash', 'screen-login', 'screen-classes', 'screen-admin', 'screen-students'].forEach(id => {
-            document.getElementById(id).classList.add('hidden');
+        ['screen-splash', 'screen-login', 'screen-classes', 'screen-admin', 'screen-subscription', 'screen-students'].forEach(id => {
+            const screen = document.getElementById(id);
+            if (screen) screen.classList.add('hidden');
         });
         document.getElementById(screenId).classList.remove('hidden');
         updateAdminButtonVisibility();
@@ -1286,7 +1569,13 @@ if (accountStatus !== 'active') {
         };
         persistState();
 
-        await upsertTeacherToSupabase({ name, phone, email, authUserId });
+        const teacherRecord = await upsertTeacherToSupabase({ name, phone, email, authUserId });
+        if (!teacherRecord && !appState.teacher.id) {
+            setAuthStatus('تعذر حفظ حساب المدرس على الخادم. تحقق من الاتصال وحاول مجددًا.', true);
+            return;
+        }
+
+        if (!isOwnerAdmin && !(await checkTeacherSubscriptionAndRoute())) return;
 
         showToast('تم حفظ بيانات المدرس بنجاح');
         navigateTo('screen-classes');
