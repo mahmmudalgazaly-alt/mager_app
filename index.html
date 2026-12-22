@@ -3019,11 +3019,19 @@ let pendingImportedStudents = [];
             statusEl.textContent = pendingImportedStudents.length
                 ? `تم استخراج ${pendingImportedStudents.length} طالب. راجع البيانات ثم اضغط نقل.`
                 : 'لم يتم العثور على أسماء واضحة؛ يمكنك الإضافة اليدوية أو تجربة صورة أوضح.';
-        } catch (err) {
+} catch (err) {
             console.error('Image OCR error:', err);
-            statusEl.textContent = 'تعذر تحليل الصورة تلقائياً. تأكد من نشر دالة extract-students-from-image في Supabase.';
+            let details = err?.message || 'خطأ غير معروف';
+            try {
+                if (err?.context && typeof err.context.json === 'function') {
+                    const body = await err.context.json();
+                    details = body?.details || body?.error || details;
+                } else if (err?.context && typeof err.context.text === 'function') {
+                    details = await err.context.text() || details;
+                }
+            } catch (_) {}
+            statusEl.textContent = 'تعذر تحليل الصورة: ' + String(details).slice(0, 220);
         }
-    }
 
     function renderImportStudentsRows() {
         const tbody = document.getElementById('import-students-tbody');
