@@ -3030,11 +3030,12 @@ let pendingImportedStudents = [];
                     details = await err.context.text() || details;
                 }
             } catch (_) {}
-statusEl.textContent = 'تعذر تحليل الصورة: ' + String(details).slice(0, 220);
+            statusEl.textContent = 'تعذر تحليل الصورة: ' + String(details).slice(0, 220);
         }
     }
 
-    function renderImportStudentsRows() {
+
+
 
     function renderImportStudentsRows() {
         const tbody = document.getElementById('import-students-tbody');
